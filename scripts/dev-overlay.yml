@@ -3,10 +3,14 @@
 # 用途：给测试宿主打开「宿主半区热重载」，让改完 `lib/*.js` 立即生效，
 # 不必重启 Harness（重启会掐断正在跑的 agent 会话）。
 #
-# 为什么需要显式加这一行：profile 虽然声明了 `patchReload: live`，但启动时创建
-# cordis-plugin-hmr 用的是 `{ root: [] }`，而 `Hmr.Config.base` 是必填的——创建失败
-# 被 catch 吞掉，于是 HMR 服务根本不存在，`watchUserPatches` 也连带跳过（它要求
-# `ctx.get("hmr")` 存在）。这里补上 `base`，HMR 才真正工作。
+# 为什么需要显式加这一段：profile 里的 `hmr` 行（DSH 0.3.0 起包名是
+# `@deepseek-ai/dsh-hmr`，0.2.x 时叫 `@deepseek-ai/cordis-plugin-hmr`）是用
+# `{ root: [] }` 创建的——不监听任何目录；而 `Hmr.Config.base` 又是必填的，
+# 少了它创建失败会被 catch 吞掉，HMR 服务根本不存在，`watchUserPatches` 也连带跳过
+# （它要求 `ctx.get("hmr")` 存在）。
+#
+# ⚠️ 这里**改现有那一行的 config**，不要 `insert` 一行的同名插件：Cordis 服务不能
+# 在同一作用域注册两次，第二份 dsh-hmr 会直接报服务冲突。
 #
 # 用法（测试宿主）：
 #   dsh --profile web --patch scripts/dev-overlay.yml --port 43121 --no-open
@@ -20,10 +24,8 @@
 # 在本机启动会直接失败 —— 真机上踩到过一次）。
 #
 # 不用于生产：正式启动走用户 profile 的 patch 层，本文件只在测试时通过 --patch 注入。
-- insert:
-    - id: gmm-dev-hmr
-      name: '@deepseek-ai/cordis-plugin-hmr'
-      config:
-        base: file:///Users/kuangshensheng/codes/dsh-game-material-master/lib
-        root: ["."]
-        debounce: 150
+- id: hmr
+  config:
+    base: file:///Users/kuangshensheng/codes/dsh-game-material-master/lib
+    root: ["."]
+    debounce: 150

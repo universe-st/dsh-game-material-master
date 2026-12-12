@@ -2090,10 +2090,12 @@ DSH 只把 `locale` 服务挂在**浏览器半区**（`ctx.provide("locale", …
 #### 开发时的宿主半区热重载（不必重启）
 
 重启 Harness 会掐断正在跑的 agent 会话，做插件开发时很难受。profile 声明了
-`patchReload: live`，但**默认不生效**：启动时创建 `cordis-plugin-hmr` 用的是
-`{ root: [] }`——也就是「不监听任何目录」，而且 `base` 会被
+`patchReload: live`，但**默认不监听任何目录**：profile 里的 `hmr` 行（DSH 0.3.0 起的包名是
+`@deepseek-ai/dsh-hmr`；0.2.x 时叫 `@deepseek-ai/cordis-plugin-hmr`）是用
+`{ root: [] }` 创建的，而 `base` 会被
 `new URL(base, ctx.baseUrl)` 解析，写成 `D:/...` 会被当成 `d:` scheme 抛
-`ERR_INVALID_URL_SCHEME`（必须写 `file://` URL）。
+`ERR_INVALID_URL_SCHEME`（必须写 `file://` URL）。覆盖层要**改这一行的 config**，
+不要另 `insert` 一份同名插件——Cordis 服务不能在同一作用域注册两次。
 
 起一个**独立端口的测试宿主**、并注入 `scripts/dev-overlay.yml`，就能拿到
 「改完 `lib/*.js` 立即生效」的开发循环：
