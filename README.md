@@ -10,6 +10,12 @@
 [![npm](https://img.shields.io/npm/v/dsh-game-material-master?color=blue)](https://www.npmjs.com/package/dsh-game-material-master)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+> **🆕 0.12.1 更新（适配 DSH 0.3.0）**：`engines.dsh` 的上界从 `<0.3.0-0` 放宽到 `<0.4.0-0`。
+> DSH 判版本范围时会把预发布版一起算上，旧上界把 `0.3.0-rc.1` 当成不兼容，于是**整个插件都不会加载**
+> （界面上只表现为「游戏素材大师没了」）。同时把开发依赖对齐到 `cordis 4.2.0` / `dsh-typert-protocol 0.3.0-rc.1`。
+> 业务代码、wire 协议与数据格式都没变；升级后重启 DSH 即可。npm 上 `latest` 仍是 `0.12.0`，
+> 用仓库 / `link:` 安装时已经是最新代码。
+>
 > **🆕 0.12.0 更新**：支持 **Seedream 5.5 原生透明幕布** —— 模型下拉新增 `doubao-seedream-5-5-261028`；
 > 设置页「抠像」里新增「**幕布**」：选「透明背景」时生图请求带 `background:"transparent"` + `output_format:"png"`，
 > 直接拿带 Alpha 的 RGBA PNG，**不再需要绿幕抠像**。默认生图提示词里的「纯色绿幕 / #00FF00」会整句换成
@@ -356,7 +362,7 @@ dsh plugin --profile web add /path/to/dsh-game-material-master
 包已发布到 npm：[dsh-game-material-master](https://www.npmjs.com/package/dsh-game-material-master)
 （当前 `0.12.0`，`latest`）。本包没有运行时依赖，`dsh plugin add` 拉下来即可用。
 
-**DSH 版本**：`>=0.2.0-rc.2 <0.3.0`（`package.json` 的 `engines.dsh`；DSH 0.2.1 起插件管理器优先按它判断兼容性）。
+**DSH 版本**：`>=0.2.0-rc.2 <0.4.0`（`package.json` 的 `engines.dsh`；DSH 0.2.1 起插件管理器优先按它判断兼容性）。
 Web 部署用 `--public-url https://host/prefix/` 时，深链接与产物地址会跟着补路径前缀。
 
 装完**重启 DSH**（宿主半区在启动时装入）。浏览器半区按磁盘上的 `lib/client.js` 现取，
