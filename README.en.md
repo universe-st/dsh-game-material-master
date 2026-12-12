@@ -16,7 +16,7 @@ third-party service.
 > DSH matches version ranges with prereleases included, so the old bound treated `0.3.0-rc.1` as incompatible and
 > **the whole plugin stopped loading** (the UI only showed it as gone). Dev dependencies now match
 > `cordis 4.2.0` / `dsh-typert-protocol 0.3.0-rc.1`. No business-code, wire-protocol or data-format changes;
-> restart DSH after upgrading. npm `latest` is still `0.12.0`; the repository / `link:` install already has this.
+> restart DSH after upgrading. This release is published to npm as `latest`.
 >
 > **🆕 0.12.0 update**: **Seedream 5.5 native transparent backdrop** — the model list gains
 > `doubao-seedream-5-5-261028`, and Settings → Keying now has a **Backdrop** choice. With
@@ -432,7 +432,7 @@ dsh plugin --profile web add /path/to/dsh-game-material-master
 ```
 
 The package is published to npm: [dsh-game-material-master](https://www.npmjs.com/package/dsh-game-material-master)
-(currently `0.12.0`, `latest`). It has no runtime dependencies, so `dsh plugin add` is all you need.
+(currently `0.12.1`, `latest`). It has no runtime dependencies, so `dsh plugin add` is all you need.
 
 **DSH version**: `>=0.2.0-rc.2 <0.4.0` (the `engines.dsh` field; since DSH 0.2.1 the plugin manager checks it first).
 When a Web deployment uses `--public-url https://host/prefix/`, deep links and asset URLs include that path prefix.
