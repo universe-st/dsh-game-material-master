@@ -136,6 +136,8 @@ export interface IsoProjectSummary {
   objectCount: number;
   filled: number;
   stages: Record<IsoStage, IsoStageState>;
+  /** 列表缩略图：`preview/map.png`（存在时）的同源相对 URL。 */
+  preview?: string;
 }
 
 // ── 路径与 id ─────────────────────────────────────────────────────────────
@@ -372,6 +374,13 @@ export async function listIsoProjects(): Promise<IsoProjectSummary[]> {
 
 export async function summarizeIsoProject(project: IsoProject): Promise<IsoProjectSummary> {
   const doc = (await readTheDoc(project.id)) ?? createIsoDoc(project.id, project.name, 32, 32);
+  let preview: string | undefined;
+  try {
+    const info = await stat(join(isoProjectDir(project.id), "preview", "map.png"));
+    if (info.isFile()) preview = `${isoAssetBase(project.id)}preview/map.png`;
+  } catch {
+    // 还没点过「预览」：不返回预览地址，界面用线性图标兜底。
+  }
   return {
     id: project.id,
     name: project.name,
@@ -382,7 +391,8 @@ export async function summarizeIsoProject(project: IsoProject): Promise<IsoProje
     tileCount: flatTiles(project.tilesets as any).length,
     objectCount: doc.objects.length,
     filled: filledCount(doc),
-    stages: project.stages
+    stages: project.stages,
+    ...(preview === undefined ? {} : { preview })
   };
 }
 

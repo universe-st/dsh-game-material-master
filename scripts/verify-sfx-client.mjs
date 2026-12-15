@@ -137,6 +137,17 @@ check("模块导出到 __test", typeof T.SfxModule === "function");
 check("轮询草稿用 mergeDrafts 且先快照旧宿主值", /const previous = loadedDraft\.current;[\s\S]{0,400}?setPromptDraft\(\(current\) => mergeDrafts\(current, previous\.prompt, nextPrompt, force\)\)/.test(source));
 check("轮询同时刷新左侧任务列表", /setJobs\(\(current\) => \{[\s\S]{0,900}?takes\.length/.test(source));
 check("生成前先保存提示词与参数", /await api\.saveSfxJob\(\{ jobId: targetJobId, prompt: sentPrompt, settings: sentSettings \}\);\s*\n\s*const result = await api\.runSfxGeneration\(\{ jobId: targetJobId \}\)/.test(source));
+check("音效结果有自定义播放器 / 波形 / 下载 / 次要操作收纳", ["sfx-take-play", "sfx-take-wave", "sfx-take-download", "sfx-take-more"].every((id) => source.includes(`"data-testid": "${id}"`)));
+check("波形解码并发有上限（最多 2 路）", /const SFX_WAVE_MAX_DECODE = 2;/.test(source) && /while \(pool\.active < SFX_WAVE_MAX_DECODE && pool\.queue\.length > 0\)/.test(source));
+check("波形懒加载：可见才解码 + 播放时兜底触发", source.includes("new IntersectionObserver") && source.includes("ensureSfxWave(url);") && source.includes("toggleSfxTake"));
+check("波形解码用 fetch + decodeAudioData，并支持中止", source.includes("controller.signal") && source.includes("decodeAudioData(buffer, ok, bad)") && source.includes("controller.abort()"));
+check("切换任务 / 卸载时释放 AudioContext 与播放器", /releaseSfxWave/.test(source) && /pool\.ctx\s*!==\s*null/.test(source) && /closing\.catch/.test(source));
+check("切换音效先暂停上一条再换源", /if \(holder\.url !== url\) \{[\s\S]{0,220}?audio\.pause\(\)[\s\S]{0,160}?audio\.src = url/.test(source));
+check("波形失败回退到系统播放器", source.includes('"data-testid": "sfx-take-fallback"') && source.includes('h("audio", { className: "SFX_fallbackAudio", controls: true'));
+check("波形键盘 / 触屏可操作（slider + 键盘步进）", source.includes('role: "slider"') && source.includes("seekSfxFromKey") && source.includes("seekSfxFromPointer") && source.includes('event.key === "ArrowRight"'));
+check("深链任务先于列表到达时，加载完成后重新观察波形", source.includes("[loading, jobId, job?.takes?.length]"));
+check("音效专用 CSS 段与类名", source.includes("音效生成（模块八）") && [".SFX_list", ".SFX_take", ".SFX_playBtn", ".SFX_wave", ".SFX_waveBar", ".SFX_morePanel"].every((klass) => source.includes(klass)));
+check("音效时长统一 m:ss.d 格式", source.includes("function sfxFmtDuration(seconds)") && source.includes("padStart(4, \"0\")"));
 
 // ── 真渲染：新建卡 ──────────────────────────────────────────────────────
 section("2) 真渲染：新建卡");
@@ -236,6 +247,15 @@ check("audio 播放器出现", [...nodes(jobTree)].some((node) => node.type === 
 check("参考图缩略图出现", [...nodes(jobTree)].some((node) => node.type === "img"));
 check("参考音频列表出现", textOf(jobTree).includes("@音频1"));
 check("通过按钮出现", [...nodes(jobTree)].some((node) => textOf(node) === "通过本条音效"));
+check("每条音效有独立播放 / 暂停按钮", byTestId(jobTree, "sfx-take-play")?.props?.["aria-label"] === "播放 k1" && byTestId(jobTree, "sfx-take-play")?.props?.type === "button");
+check("每条音效有真实波形控件（role=slider）", byTestId(jobTree, "sfx-take-wave")?.props?.role === "slider");
+check("音效时长按 m:ss.d 显示", textOf(jobTree).includes("0:03.0"));
+check("音效提供直接下载链接", (() => {
+  const link = byTestId(jobTree, "sfx-take-download");
+  return link?.type === "a" && link.props.download === "测试音效-k1.wav" && String(link.props.href).includes("takes/k1.wav");
+})());
+check("次要操作默认收在「更多操作」里", byTestId(jobTree, "sfx-take-more") !== undefined && byTestId(jobTree, "sfx-take-more-panel") === undefined && textOf(jobTree).includes("更多操作"));
+check("波形初始为懒加载待解码状态", textOf(jobTree).includes("波形按需加载"));
 
 // 生成中必须出现遮罩。
 const busyTree = renderSfx(jobSlots().map((value, index) => (index === 5 ? { ...job, busy: true } : value)));
@@ -973,6 +993,218 @@ const S2 = statefulBundle.__test;
   check("旧任务表返回后仍是 A 的提示词", byTestId(harness.tree, "sfx-prompt")?.props.value === jobA.prompt);
   harness.unmount();
   S2.openStudioIntent({ get: () => undefined }, null);
+}
+
+// ── 5l–5n：音效结果列表（真实波形 / 切换停播 / 高亮 / 收纳 / 并发 / 释放 / 回退）────
+function makeAudioProbe() {
+  const probe = { instances: [], contexts: [], plays: 0, pauses: 0 };
+  class FakeAudio {
+    constructor() {
+      this.src = "";
+      this.currentTime = 0;
+      this.paused = true;
+      this.listeners = {};
+      this.playCalls = 0;
+      this.pauseCalls = 0;
+      probe.instances.push(this);
+    }
+    addEventListener(name, fn) {
+      (this.listeners[name] ??= []).push(fn);
+    }
+    play() {
+      this.playCalls += 1;
+      this.paused = false;
+      probe.plays += 1;
+      return Promise.resolve();
+    }
+    pause() {
+      this.pauseCalls += 1;
+      this.paused = true;
+      probe.pauses += 1;
+    }
+  }
+  class FakeAudioContext {
+    constructor() {
+      this.closeCalls = 0;
+      probe.contexts.push(this);
+    }
+    decodeAudioData(buffer, ok) {
+      const samples = new Float32Array(256);
+      for (let index = 0; index < samples.length; index += 1) samples[index] = (index % 16) / 16;
+      ok({ getChannelData: () => samples });
+    }
+    close() {
+      this.closeCalls += 1;
+      return Promise.resolve();
+    }
+  }
+  return { probe, FakeAudio, FakeAudioContext };
+}
+async function withFetch(stub, run) {
+  const original = globalThis.fetch;
+  globalThis.fetch = stub;
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+function audioWindow(audio, AudioContextCtor) {
+  const { win } = createStatefulWindow();
+  win.Audio = audio.FakeAudio;
+  win.AudioContext = AudioContextCtor ?? audio.FakeAudioContext;
+  return win;
+}
+function audioTakes() {
+  return [
+    { ...job.takes[0], id: "k1", file: "takes/k1.wav", duration: 3, url: "http://localhost/dsh-game-material-master/sfx-assets/f1/takes/k1.wav" },
+    { ...job.takes[0], id: "k2", file: "takes/k2.wav", duration: 12.34, url: "http://localhost/dsh-game-material-master/sfx-assets/f1/takes/k2.wav" },
+    { ...job.takes[0], id: "k3", file: "takes/k3.wav", duration: 1.5, url: "http://localhost/dsh-game-material-master/sfx-assets/f1/takes/k3.wav" }
+  ];
+}
+function audioApiFor(audioJob) {
+  return {
+    async getConfig() {
+      return config;
+    },
+    async listSfxJobs() {
+      return { jobs: [{ id: audioJob.id, name: audioJob.name, takes: audioJob.takes.length, busy: false }] };
+    },
+    async getSfxJob() {
+      return audioJob;
+    }
+  };
+}
+function makeAudioTest(audio, AudioContextCtor) {
+  const win = audioWindow(audio, AudioContextCtor);
+  return loadBundleWith(statefulReact.ReactImpl, win).bundle.__test;
+}
+const okFetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(16) });
+
+// 5l. 每条独立播放 / 暂停、切换自动停上一条、播放行高亮、波形解码、时长、下载、收纳导出。
+{
+  const audio = makeAudioProbe();
+  const S3 = makeAudioTest(audio);
+  const audioJob = sfxJobOf("fa", "音频任务", "音频提示词", { takes: audioTakes() });
+  await withFetch(okFetch, async () => {
+    const harness = statefulReact.mount(S3.SfxModule, { api: audioApiFor(audioJob) });
+    try {
+      await settle(harness);
+      selectSfxJob(harness.tree, "fa");
+      await settle(harness);
+      const rowOf = (id) => [...nodes(harness.tree)].find((node) => node?.props?.["data-testid"] === "sfx-take" && node?.props?.key === id);
+      const playBtnOf = (id) => byTestId(rowOf(id), "sfx-take-play");
+      check("每条音效都有独立播放按钮", ["k1", "k2", "k3"].every((id) => playBtnOf(id) !== undefined));
+      check("波形初始不主动解码（懒加载）", audio.probe.contexts.length === 0 && audio.probe.instances.length === 0);
+
+      playBtnOf("k1").props.onClick();
+      await settle(harness, 8);
+      check("点播放开始播放并高亮该行", audio.probe.instances.length === 1 && audio.probe.instances[0].playCalls === 1 && audio.probe.instances[0].src.includes("takes/k1.wav") && rowOf("k1")?.props?.["data-active"] === "true");
+      check("播放后按钮切到暂停态", playBtnOf("k1")?.props?.["aria-label"] === "暂停 k1" && playBtnOf("k1")?.props?.["aria-pressed"] === true);
+      check("真实波形解码成 72 根条", byClass(rowOf("k1"), "SFX_waveBar").length === 72 && byTestId(rowOf("k1"), "sfx-take-wave")?.props?.["data-state"] === "ready");
+
+      const pausesBeforeSwitch = audio.probe.pauses;
+      playBtnOf("k2").props.onClick();
+      await settle(harness, 8);
+      check("切到下一条会自动停上一条", audio.probe.pauses > pausesBeforeSwitch && audio.probe.instances[0].src.includes("takes/k2.wav"));
+      check("播放高亮跟着切到新行", rowOf("k2")?.props?.["data-active"] === "true" && rowOf("k1")?.props?.["data-active"] === "false");
+      check("同一时刻只有一个播放器实例", audio.probe.instances.length === 1);
+
+      playBtnOf("k2").props.onClick();
+      await settle(harness);
+      check("再点同一条暂停并取消高亮", audio.probe.instances[0].paused === true && rowOf("k2")?.props?.["data-active"] === "false" && playBtnOf("k2")?.props?.["aria-label"] === "播放 k2");
+
+      check("时长格式统一为 m:ss.d", textOf(rowOf("k1")).includes("0:03.0") && textOf(rowOf("k2")).includes("0:12.3"));
+      const download = byTestId(rowOf("k2"), "sfx-take-download");
+      check("每条音效可直接下载", download?.type === "a" && download?.props?.download === "音频任务-k2.wav" && String(download?.props?.href).includes("takes/k2.wav"));
+
+      check("次要操作默认收起", byTestId(harness.tree, "sfx-take-more-panel") === undefined);
+      byTestId(rowOf("k2"), "sfx-take-more").props.onClick();
+      harness.flush();
+      const panel = byTestId(harness.tree, "sfx-take-more-panel");
+      check("展开后才有导出按钮与提示词", panel !== undefined && textOf(panel).includes("金属撞击") && [...nodes(panel)].some((node) => textOf(node).trim() === "导出"));
+      byTestId(rowOf("k2"), "sfx-take-more").props.onClick();
+      harness.flush();
+      check("再次点击收起次要操作", byTestId(harness.tree, "sfx-take-more-panel") === undefined);
+      check("音频上下文只建了一个（解码复用）", audio.probe.contexts.length === 1);
+    } finally {
+      harness.unmount();
+    }
+    check("卸载时关闭 AudioContext 并暂停播放器", audio.probe.contexts.length > 0 && audio.probe.contexts.every((context) => context.closeCalls >= 1) && audio.probe.instances.every((instance) => instance.paused === true));
+  });
+}
+
+// 5m. 波形解码失败：回退到系统播放器，且停掉内置播放器避免双声。
+{
+  const audio = makeAudioProbe();
+  const S4 = makeAudioTest(audio, class FailingAudioContext {
+    decodeAudioData(buffer, ok, bad) {
+      bad(new Error("坏音频"));
+    }
+    close() {
+      return Promise.resolve();
+    }
+  });
+  const audioJob = sfxJobOf("fb", "回退任务", "回退提示词", { takes: audioTakes().slice(0, 1) });
+  await withFetch(okFetch, async () => {
+    const harness = statefulReact.mount(S4.SfxModule, { api: audioApiFor(audioJob) });
+    try {
+      await settle(harness);
+      selectSfxJob(harness.tree, "fb");
+      await settle(harness);
+      byTestId(harness.tree, "sfx-take-play").props.onClick();
+      await settle(harness, 8);
+      const fallback = byTestId(harness.tree, "sfx-take-fallback");
+      check("解码失败回退到系统播放器", fallback !== undefined && [...nodes(fallback)].some((node) => node.type === "audio" && node.props?.controls === true));
+      check("回退时内置播放器已停并取消高亮", audio.probe.instances.length === 1 && audio.probe.instances[0].paused === true && byTestId(harness.tree, "sfx-take")?.props?.["data-active"] === "false");
+      check("回退提示有文案", textOf(harness.tree).includes("音频波形不可用，已改用系统播放器"));
+    } finally {
+      harness.unmount();
+    }
+  });
+}
+
+// 5n. 波形解码并发上限 + 切任务 / 卸载中止在途请求。
+{
+  const audio = makeAudioProbe();
+  const S5 = makeAudioTest(audio);
+  const audioJob = sfxJobOf("fc", "并发任务", "并发提示词", { takes: audioTakes() });
+  const pending = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const starts = [];
+  const deferredFetch = (url, options) => {
+    starts.push(String(url));
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    return new Promise((resolve) => {
+      pending.push({ url: String(url), options, done: false, resolve: (value) => { pending.find((entry) => entry.url === String(url) && entry.done === false).done = true; inFlight -= 1; resolve(value); } });
+    });
+  };
+  await withFetch(deferredFetch, async () => {
+    const harness = statefulReact.mount(S5.SfxModule, { api: audioApiFor(audioJob) });
+    try {
+      await settle(harness);
+      selectSfxJob(harness.tree, "fc");
+      await settle(harness);
+      const rowOf = (id) => [...nodes(harness.tree)].find((node) => node?.props?.["data-testid"] === "sfx-take" && node?.props?.key === id);
+      for (const id of ["k1", "k2", "k3"]) {
+        byTestId(rowOf(id), "sfx-take-play").props.onClick();
+        harness.flush();
+        await tick();
+      }
+      check("最多同时解 2 条波形（第 3 条排队）", starts.length === 2 && maxInFlight <= 2, `已开始 ${starts.length} 条，最高并发 ${maxInFlight}`);
+      pending[0].resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+      await settle(harness, 8);
+      check("前一条解完后队列继续开始下一条", starts.length === 3 && maxInFlight <= 2, `已开始 ${starts.length} 条，最高并发 ${maxInFlight}`);
+      check("中止信号随 fetch 发出", pending.every((entry) => entry.options?.signal !== undefined));
+    } finally {
+      harness.unmount();
+    }
+    const stillInFlight = pending.filter((entry) => entry.done === false);
+    check("卸载会中止在途波形请求", stillInFlight.length > 0 && stillInFlight.every((entry) => entry.options?.signal?.aborted === true));
+    check("卸载后不残留已建 AudioContext", audio.probe.contexts.every((context) => context.closeCalls >= 1));
+  });
 }
 
 console.log(`\n共 ${checks} 项检查，失败 ${failures.length} 项。`);

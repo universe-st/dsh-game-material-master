@@ -32,6 +32,7 @@ import { encodePng } from "./png.js";
 import { appendJobLog, messageOf, readJson, writeJsonAtomic, type JobLogEntry } from "./jsonio.js";
 import { safeName, sniffImage } from "./imagegen.js";
 import type { NodeStatus, VideoBackend } from "./store.js";
+import { assetBasePath } from "./links.js";
 
 export type SequenceMode = "frames" | "reference";
 
@@ -141,6 +142,8 @@ export interface SequenceJobSummary {
   videoReady: boolean;
   frameReady: boolean;
   sheetReady: boolean;
+  /** 列表缩略图：序列帧首帧（优先抠像结果）的同源相对 URL。 */
+  preview?: string;
 }
 
 const JOB_ID_PATTERN = /^s[a-z0-9]{4,40}$/;
@@ -245,6 +248,12 @@ export async function listSequenceJobs(): Promise<SequenceJobSummary[]> {
 }
 
 export function summarizeSequenceJob(job: SequenceJob): SequenceJobSummary {
+  // 首帧：优先抠像后的第一帧，其次原始抽帧的第一帧。已有文件即真实产物，不额外读盘。
+  const firstFrame =
+    (Array.isArray(job.frames.keyed) ? job.frames.keyed[0] : undefined) ??
+    (Array.isArray(job.frames.files) ? job.frames.files[0] : undefined);
+  const previewFile = typeof firstFrame === "string" && firstFrame !== "" ? firstFrame : undefined;
+  const previewBase = assetBasePath(`/dsh-game-material-master/sequence-assets/${job.id}/`);
   return {
     id: job.id,
     name: job.name,
@@ -253,7 +262,10 @@ export function summarizeSequenceJob(job: SequenceJob): SequenceJobSummary {
     mode: job.mode,
     videoReady: job.video.status === "ready",
     frameReady: job.frames.status === "ready",
-    sheetReady: job.sheet.status === "ready"
+    sheetReady: job.sheet.status === "ready",
+    ...(previewFile === undefined
+      ? {}
+      : { preview: `${previewBase}${previewFile.split("/").map(encodeURIComponent).join("/")}` })
   };
 }
 

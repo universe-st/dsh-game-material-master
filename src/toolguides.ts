@@ -265,6 +265,7 @@ const MODULE_TEXTS: Record<StudioModule, string> = {
     "- `listImageJobs()` / `createImageJob({name})` / `getImageJob({jobId})` / `deleteImageJob({jobId})`",
     "- `saveImageJob({jobId,name?,prompt?,suffix?,settings?,keying?,approved?,index?})` / `uploadImageRef({jobId,name,data})` / `removeImageRef({jobId,file})`",
     "- `addImageItem({jobId,name,data})` / `removeImageItem({jobId,index})` / `runImageJob({jobId,count?})` / `keyImageJob({jobId})`",
+    "- 只重做第 N 张生成图时，先检查 getImageJob 返回 supportsRunImageIndex 为 true，再调 `runImageJob({jobId,index:N-1})`，会按单张计费。index 从 0 开始，与 count 互斥。旧宿主请先重启更新，不得用 count 代替，count 会重新生成前 N 张。",
     "",
     "## 产出与交接",
     "`getImageJob` 返回 `dir`（本机绝对目录）：作品绝对路径 = `dir + \"/\" + items[i].file`（形如 out/img-00.png）。",

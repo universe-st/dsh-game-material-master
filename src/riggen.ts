@@ -495,6 +495,8 @@ export interface RigJobSummary {
   placedCount: number;
   rigReady: boolean;
   atlasReady: boolean;
+  /** 列表缩略图：骨骼原图（角色参考图）的同源相对 URL。 */
+  preview?: string;
 }
 
 const JOB_ID_PATTERN = /^r[a-z0-9]{4,40}$/;
@@ -666,6 +668,9 @@ export async function listRigJobs(): Promise<RigJobSummary[]> {
 }
 
 export function summarizeRigJob(job: RigJob): RigJobSummary {
+  const sourceFile = job.source?.file;
+  const previewFile = typeof sourceFile === "string" && sourceFile !== "" ? sourceFile : undefined;
+  const previewBase = assetBasePath(`/dsh-game-material-master/rig-assets/${job.id}/`);
   return {
     id: job.id,
     name: job.name,
@@ -675,7 +680,10 @@ export function summarizeRigJob(job: RigJob): RigJobSummary {
     partCount: job.parts.filter((part) => part.status === "ready").length,
     placedCount: Object.values(job.layout.items).filter((item) => item.matched).length,
     rigReady: job.rig.status === "ready",
-    atlasReady: job.atlas.status === "ready"
+    atlasReady: job.atlas.status === "ready",
+    ...(previewFile === undefined
+      ? {}
+      : { preview: `${previewBase}${previewFile.split("/").map(encodeURIComponent).join("/")}` })
   };
 }
 

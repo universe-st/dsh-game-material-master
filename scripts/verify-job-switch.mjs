@@ -578,9 +578,9 @@ const drivers = [
     withPrompt: (job, prompt, suffix) => ({ ...job, prompts: { ...(job.prompts ?? {}), sheet: prompt, suffix } }),
     running: (job) => ({ ...job, stages: job.stages.map((entry) => (entry.stage === "parts" ? { ...entry, status: "running" } : entry)) }),
     switchTo(rt, id) {
-      const select = findNodes(rt.tree, (node) => node.type === "select" && typeof node.props?.onChange === "function")[0];
-      if (select === undefined) throw new Error("找不到任务下拉框的 onChange");
-      select.props.onChange({ target: { value: id } });
+      const row = findNodes(rt.tree, (node) => typeof node.props?.onSelect === "function")[0];
+      if (row === undefined) throw new Error("找不到骨骼任务列表行的 onSelect");
+      row.props.onSelect(id);
     },
     savePromptField: "sheetPrompt",
     async startSave(rt) {
@@ -613,7 +613,7 @@ check(
 );
 check("图片不再把 setJobId 裸传给侧栏", /onSelect: selectJob/.test(tsSource));
 check("序列帧不再把 setJobId 裸传给侧栏", (tsSource.match(/onSelect: selectJob/g) ?? []).length >= 2);
-check("骨骼下拉框切换走 selectJob", /onChange: \(event\) => selectJob\(event\.target\.value\)/.test(tsSource));
+check("骨骼任务列表行切换走 selectJob", /onSelect: selectJob[\s\S]{0,200}thumbKind: "rig"/.test(tsSource));
 
 // ── 行为回归 ────────────────────────────────────────────────────────────────
 async function scenario(title, fn) {

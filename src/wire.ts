@@ -179,7 +179,13 @@ const saveImageJobSchema = z.object({
 const uploadSchema2 = z.object({ jobId: z.string(), name: z.string().optional(), data: z.string() });
 const removeRefSchema2 = z.object({ jobId: z.string(), file: z.string() });
 const removeItemSchema2 = z.object({ jobId: z.string(), index: z.number() });
-const runImageJobSchema = z.object({ jobId: z.string(), count: z.number().optional() });
+const runImageJobSchema = z.object({
+  jobId: z.string(),
+  /** 批量生成前 N 张；与 index 互斥。 */
+  count: z.number().optional(),
+  /** 只重试指定的一张（从 0 起，必须是已生成的图）；与 count 互斥。 */
+  index: z.number().optional()
+});
 
 // ── 序列帧生成模块 ──────────────────────────────────────────────────────
 const sequenceJobIdSchema = z.object({ jobId: z.string() });

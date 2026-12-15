@@ -148,6 +148,25 @@ const isoSource = source.slice(isoStart, isoEnd);
 for (const cls of ["SPR_isoRoot", "SPR_isoSide", "SPR_isoPalette", "SPR_isoTools", "SPR_isoStage", "SPR_isoCanvas", "SPR_isoCard", "SPR_isoDlg", "SPR_isoLayerRow", "SPR_isoMarkerRow"]) {
   check(`样式 ${cls} 有规则`, source.includes(`.${cls}{`) || source.includes(`.${cls}\{`), "");
 }
+check("45° 地图与俯视地图共用冷灰深色主题变量", source.includes(`--map-bg:#1b1e23`) && source.includes(`--map-accent:#5b9dff`));
+check("45° 地图工具按钮是扁平按钮 + 主题色高亮（不再木质金黄渐变）",
+  /\.SPR_isoTool\{[^}]*background:rgba\(255,255,255,\.04\)[^}]*border:1px solid var\(--map-line\)/.test(source) &&
+    /\.SPR_isoTool\[data-on="true"\]\{[^}]*background:var\(--map-accent-soft\)[^}]*border-color:var\(--map-accent\)/.test(source) &&
+    !source.includes("linear-gradient(#e6bd7d") && !source.includes("linear-gradient(#fbe3ad"));
+check("45° 地图选中的笔刷是主题色描边（不是红框）",
+  /\.SPR_isoTile\[data-on="true"\]\{outline:2px solid var\(--map-accent\)/.test(source) && !/\.SPR_isoTile\[data-on="true"\]\{outline:2px solid #e23b2b/.test(source));
+check("45° 地图弹层 / 卡片 / 对话框圆角轻阴影 + 低对比分隔线",
+  /\.SPR_isoMenu\{[^}]*border-radius:12px[^}]*box-shadow:0 12px 32px rgba\(0,0,0,\.45\)/.test(source) &&
+    /\.SPR_isoCard\{[^}]*border:1px solid var\(--map-line-strong\)[^}]*border-radius:12px/.test(source) &&
+    /\.SPR_isoSide\{[^}]*border-right:1px solid var\(--map-line\)/.test(source));
+check("45° 地图工具图标是线性描边",
+  /function MapToolIcon[\s\S]{0,900}?fill: "none"[\s\S]{0,200}?stroke: "currentColor"/.test(source));
+check("45° 地图画布悬停框 / 幽灵占格用主题色（不是红框 / 金黄）",
+  /drawDiamond\(hover\.r, hover\.c, "#5b9dff", false\)/.test(isoSource) &&
+    !/drawDiamond\(hover\.r, hover\.c, "#e23b2b"/.test(isoSource) &&
+    !/rgba\(240,192,64,0\.28\)/.test(isoSource));
+check("45° 地图焦点高可见（统一主题色 focus-visible）",
+  /\.SPR_moduleBody\[data-module="map"\] :focus-visible,\.SPR_moduleBody\[data-module="iso"\] :focus-visible\{outline:2px solid var\(--map-accent\);outline-offset:2px\}/.test(source));
 check("12 个工具格（撤销到设置）", (isoSource.match(/toolButton\(/g) ?? []).length >= 10);
 check("调色板可选、可 Shift/Ctrl 多选", /event\.shiftKey === true \|\| event\.ctrlKey === true/.test(isoSource));
 check("物件幽灵占格", /fp\.rows/.test(isoSource) && /fp\.cols/.test(isoSource));

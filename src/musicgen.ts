@@ -268,6 +268,8 @@ export interface MusicJobSummary {
   busy: boolean;
   reviewMode?: "auto" | "manual";
   coverFile?: string;
+  /** 列表缩略图：第一首已完成歌曲的封面同源相对 URL。 */
+  preview?: string;
 }
 
 const JOB_ID_PATTERN = /^a[a-z0-9]{4,40}$/;
@@ -503,6 +505,11 @@ export async function listMusicJobs(): Promise<MusicJobSummary[]> {
 
 export function summarizeMusicJob(job: MusicJob): MusicJobSummary {
   const ready = job.songs.filter((song) => song.status === "succeeded");
+  const coverFile = ready.find((song) => typeof song.coverFile === "string")?.coverFile;
+  const preview =
+    typeof coverFile === "string" && coverFile !== ""
+      ? `${musicAssetBase(job.id)}${coverFile.replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/")}`
+      : undefined;
   return {
     id: job.id,
     name: job.name,
@@ -516,7 +523,8 @@ export function summarizeMusicJob(job: MusicJob): MusicJobSummary {
     engines: [...new Set(job.songs.map((song) => song.engine))],
     busy: musicBusy(job.id, job),
     reviewMode: job.reviewMode,
-    coverFile: ready.find((song) => typeof song.coverFile === "string")?.coverFile
+    coverFile,
+    ...(preview === undefined ? {} : { preview })
   };
 }
 

@@ -27,6 +27,10 @@ function section(title) {
 
 const target = process.argv[2] ?? fileURLToPath(new URL("../lib/client.js", import.meta.url));
 const source = readFileSync(fileURLToPath(new URL("../src/client.ts", import.meta.url)), "utf8");
+const musicCss = source.slice(
+  source.indexOf("/* ── 音乐生成编辑（模块七）"),
+  source.indexOf("/* ── 45° 地图编辑器（模块五 · iso）")
+);
 
 // ── 假 React ────────────────────────────────────────────────────────────
 const HOOK = { slots: [], cursor: 0 };
@@ -115,6 +119,8 @@ function* nodes(node) {
 }
 const byClass = (tree, className) => [...nodes(tree)].filter((node) => String(node.props?.className ?? "").split(/\s+/u).includes(className));
 const byTestId = (tree, id) => [...nodes(tree)].find((node) => node.props?.["data-testid"] === id);
+/** 子组件（MusicPlayButton / MusicWave）还没展开时 props 上是 testId，展开后才是 data-testid。 */
+const byPlayerTestId = (tree, id) => [...nodes(tree)].find((node) => node.props?.["data-testid"] === id || node.props?.testId === id);
 const textOf = (node) => {
   if (node === null || node === undefined) return "";
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -141,6 +147,43 @@ check("波形有 data-testid", source.includes('"data-testid": "music-wave"'));
 check("导出按钮有 data-testid", source.includes('"data-testid": "music-export"'));
 check("模块级文案表加入 rebuilders", source.includes("MUSIC_ENGINES = make_MUSIC_ENGINES();") && source.includes("MUSIC_PHASES = make_MUSIC_PHASES();"));
 check("music 的远程方法都在客户端清单里", ["getMusicGuide", "runMusicGeneration", "renderMusicEdit", "exportMusic"].every((method) => source.includes(`["${method}", true]`) || source.includes(`["${method}", false]`)));
+check(
+  "★ 音乐 CSS 有独立段落（改样式不落进别的模块）",
+  musicCss.includes(".SPR_musicCover{") && musicCss.includes(".SPR_musicPlayer{") && musicCss.includes(".SPR_musicWave{"),
+  `musicCss=${musicCss.length}B`
+);
+{
+  const coverWidth = Number(/\.SPR_musicCover\{[^}]*width:(\d+)px/.exec(musicCss)?.[1] ?? 0);
+  check("★ 封面较旧版 64px 明显放大（≥96px）", coverWidth >= 96, `${coverWidth}px`);
+}
+check(
+  "★ 圆形 SVG 播放按钮（内联 svg + 圆形样式）",
+  source.includes("function MusicPlayButton") &&
+    source.includes('viewBox: "0 0 24 24"') &&
+    /\.SPR_musicPlay\{[^}]*border-radius:50%/.test(musicCss)
+);
+check(
+  "★ 波形已播 / 未播双色（两层柱 + 主题 token）",
+  source.includes('className: "SPR_musicBars SPR_musicBarsPlayed"') &&
+    /\.SPR_musicBar\{[^}]*var\(--dsw-alias-label-tertiary\)/.test(musicCss) &&
+    /\.SPR_musicBarsPlayed \.SPR_musicBar\{[^}]*var\(--dsw-alias-state-business-primary\)/.test(musicCss)
+);
+check(
+  "★ 底部播放栏不覆盖编辑区（位于滚动主区之外、不是 fixed）",
+  source.includes('h("div", { className: "SPR_musicMainWrap" }, main, playerBar)') &&
+    /\.SPR_musicMainWrap\{[^}]*display:flex/.test(musicCss) &&
+    /\.SPR_musicPlayer\{[^}]*flex:none/.test(musicCss) &&
+    !/\.SPR_musicPlayer\{[^}]*position:fixed/.test(musicCss)
+);
+check(
+  "★ 版本列表精简为行式网格，并给当前试听版本留出高亮态",
+  /\.SPR_musicVersion\{[^}]*grid-template-columns/.test(musicCss) &&
+    /\.SPR_musicVersion\[data-active=true\]\{[^}]*var\(--dsw-alias-state-business-primary\)/.test(musicCss)
+);
+check(
+  "★ 响应式规则覆盖封面 / 版本列表 / 底部播放栏",
+  /@media \(max-width:720px\)\{[\s\S]*?\.SPR_musicCover\{width:76px[\s\S]*?\.SPR_musicVersion\{grid-template-columns:auto minmax\(0,1fr\)[\s\S]*?\.SPR_musicPlayer\{flex-wrap:wrap/.test(musicCss)
+);
 
 // ── 提示词 / 对话桥 ─────────────────────────────────────────────────────
 section("2) 新对话提示词");
@@ -245,7 +288,8 @@ const jobTree = renderMusic([
   0, null, config, [{ id: "a1", name: "测试音乐", songsReady: 1, songsTotal: 1, versions: 1, updatedAt: 1, busy: false }], "a1", job, null, false, false, "generate", "prompt", "", "", "", "", "", true, "", "auto", false, "song1",
   null, null, false, false,
   { start: 0, end: 3, gainDb: 0, fadeIn: 0, fadeOut: 0, normalize: false, lufs: -14, truePeak: -1, format: "mp3", bitrate: 192 },
-  [0.1, 0.5, 1], "http://x/song.mp3", false, false, null, null, null, false, false
+  [0.1, 0.5, 1], "/dsh-game-material-master/music-assets/a1/songs/song-song1.mp3", false, false, null, null, null, false, false,
+  undefined, undefined, undefined, undefined, false, 1.5, 3, null
 ]);
 check("歌曲卡出现", byTestId(jobTree, "music-song-song1") !== undefined);
 const coverImg = [...nodes(byClass(jobTree, "SPR_musicCover")[0])].find((node) => node.type === "img");
@@ -277,6 +321,73 @@ check("导出按钮出现", byTestId(jobTree, "music-export") !== undefined);
 check("波形由组件渲染（静态契约已覆盖）", source.includes('"data-testid": "music-wave"'));
 check("工具结果显示风格/标签", textOf(jobTree).includes("chiptune"));
 check("日志折叠出现", textOf(jobTree).includes("任务日志"));
+const jobPlayer = byTestId(jobTree, "music-player");
+check("★ 底部播放栏出现且只在播放器里挂 audio", jobPlayer !== undefined && [...nodes(byTestId(jobTree, "music-editor"))].every((node) => node.type !== "audio"));
+const playerAudio = [...nodes(jobPlayer)].find((node) => node.type === "audio");
+check(
+  "★ 播放器 audio 走 assetBase 相对路径（不用 localhost 绝对地址）",
+  String(playerAudio?.props?.src) === "/dsh-game-material-master/music-assets/a1/songs/song-song1.mp3",
+  String(playerAudio?.props?.src)
+);
+check(
+  "播放栏分层显示歌名 / 引擎 / 时长",
+  textOf(jobPlayer).includes("Battle Take") &&
+    textOf(jobPlayer).includes("suno") &&
+    textOf(jobPlayer).includes("chirp-v6") &&
+    textOf(jobPlayer).includes("0:03")
+);
+check("歌曲卡有独立圆形播放按钮", byPlayerTestId(jobTree, "music-song-play-song1") !== undefined && byPlayerTestId(jobTree, "music-player-toggle") !== undefined);
+{
+  const wave = T.MusicWave({ peaks: [0.1, 0.5, 1], start: 0, end: 3, duration: 3, progress: 0.5, onSeek: () => {} });
+  const playedBars = [...nodes(wave)].find((node) => String(node.props?.className ?? "").includes("SPR_musicBarsPlayed"));
+  check(
+    "★ 波形按真实播放进度裁出已播段（1.5s / 3s = 50%）",
+    wave?.props?.["data-progress"] === "0.500" && playedBars?.props?.style?.clipPath === "inset(0 50% 0 0)",
+    `${wave?.props?.["data-progress"]} / ${playedBars?.props?.style?.clipPath}`
+  );
+  check("波形可点击 / 键盘定位播放进度", wave?.props?.role === "slider" && wave?.props?.["data-seekable"] === "true" && typeof wave?.props?.onClick === "function");
+  const playBtn = T.MusicPlayButton({ playing: false, testId: "demo-play" });
+  const pauseBtn = T.MusicPlayButton({ playing: true, testId: "demo-pause" });
+  check(
+    "★ 圆形 SVG 按钮真的画出播放三角 / 暂停双条",
+    playBtn?.type === "button" &&
+      playBtn?.props?.className === "SPR_musicPlay" &&
+      [...nodes(playBtn)].some((node) => node.type === "path") &&
+      [...nodes(pauseBtn)].filter((node) => node.type === "rect").length === 2 &&
+      playBtn?.props?.["aria-label"] === "播放" &&
+      pauseBtn?.props?.["aria-label"] === "暂停"
+  );
+}
+check(
+  "★ 编辑版本卡有选中试听态（卡片高亮 + 当前试听标记）",
+  (() => {
+    const activeTree = renderMusic([
+      0, null, config, [{ id: "a1", name: "测试音乐", songsReady: 1, songsTotal: 1, versions: 1, updatedAt: 1, busy: false }], "a1", job, null, false, false, "generate", "prompt", "", "", "", "", "", true, "", "auto", false, "song1",
+      null, null, false, false,
+      { start: 0, end: 3, gainDb: 0, fadeIn: 0, fadeOut: 0, normalize: false, lufs: -14, truePeak: -1, format: "mp3", bitrate: 192 },
+      [0.1, 0.5, 1], "/dsh-game-material-master/music-assets/a1/versions/v1.mp3", false, false, null, null, null, false, false,
+      undefined, undefined, undefined, undefined, true, 1, 2, {
+        kind: "version",
+        id: "v1",
+        title: "裁剪",
+        subtitle: "Battle Take · 0:02",
+        duration: 2,
+        coverFile: "songs/cover-song1.jpg",
+        coverUrl: "http://localhost/dsh-game-material-master/music-assets/a1/songs/cover-song1.jpg"
+      }
+    ]);
+    const card = byTestId(activeTree, "music-version-v1");
+    const player = byTestId(activeTree, "music-player");
+    const nowChip = [...nodes(card)].find((node) => node.props?.text === "正在试听");
+    return (
+      card?.props?.["data-active"] === "true" &&
+      nowChip !== undefined &&
+      player?.props?.["data-playing"] === "true" &&
+      textOf(player).includes("裁剪") &&
+      byPlayerTestId(activeTree, "music-version-play-v1")?.props?.playing === true
+    );
+  })()
+);
 
 // ── 谱曲模式 ────────────────────────────────────────────────────────────
 section("4b) 谱曲模式：创建卡 / 谱曲卡 / 提示词 / 深链接");
@@ -390,7 +501,14 @@ check("★ 谱曲卡出现", byTestId(composeJobTree, "music-score") !== undefin
 check("★ 谱曲方案与段落出现", textOf(composeJobTree).includes("前 8 小节压抑") && textOf(composeJobTree).includes("INTRO 8小节"));
 check("★ 谱曲版本卡出现", byTestId(composeJobTree, "music-score-c1") !== undefined);
 check("★ 谱曲版本有 MIDI 下载 / 试听 / Suno 按钮", textOf(composeJobTree).includes("下载 MIDI") && textOf(composeJobTree).includes("用这首音频生成 Suno 正式版") && textOf(composeJobTree).includes("导出乐谱包"));
-check("★ 谱曲试听走 assetBase 相对路径", [...nodes(byTestId(composeJobTree, "music-score-c1"))].some((node) => node.type === "audio" && String(node.props?.src).startsWith("/dsh-game-material-master/music-assets/a2/scores/c1/")));
+const scorePlayBtn = byPlayerTestId(composeJobTree, "music-score-play-c1");
+check(
+  "★ 谱曲试听走 assetBase 相对路径（统一播放栏，卡片上不再嵌原生 audio）",
+  scorePlayBtn !== undefined &&
+    String(scorePlayBtn.props?.src).startsWith("/dsh-game-material-master/music-assets/a2/scores/c1/") &&
+    [...nodes(byTestId(composeJobTree, "music-score-c1"))].every((node) => node.type !== "audio"),
+  String(scorePlayBtn?.props?.src)
+);
 check("★ 谱曲版本可查看 compose.py", textOf(composeJobTree).includes("查看 compose.py"));
 const submitSunoSource = source.slice(source.indexOf("const submitScoreToSuno"), source.indexOf("const exportScore"));
 check(
@@ -977,6 +1095,47 @@ section("4c) 行为测试：可控延迟（新建 / 切换 / 轮询 / 侧栏同�
     check(
       "行为：缺 Key 时提交被生成保护拦下（不创建任务）",
       calls.every((call) => call.name !== "createMusicJob") && textOf(runtime.getTree()).includes("还没配置谱乐 AI Key")
+    );
+    runtime.unmount();
+  }
+
+  // ⑧ 版本试听：点版本播放后切换底部播放栏与高亮，但不改变正在编辑的原曲。
+  {
+    const { TB, runtime } = newBehavior();
+    const versionJob = makeJob("a1", {
+      name: "版本试听",
+      songsReady: 1,
+      songsTotal: 1,
+      songs: [{ id: "s1", status: "succeeded", title: "原曲", engine: "suno", modelName: "chirp-v6", duration: 3, file: "songs/s1.mp3", coverFile: "songs/c.jpg" }],
+      versions: [{ id: "v1", songId: "s1", label: "裁剪版", status: "ready", format: "mp3", duration: 2, preview: true, by: "human", file: "versions/v1.mp3", url: "" }]
+    });
+    const { api } = makeBehaviorApi({
+      getConfig: () => config,
+      listMusicJobs: () => ({ jobs: [makeSummary("a1", { name: "版本试听", songsReady: 1, songsTotal: 1, versions: 1 })] }),
+      getMusicJob: () => versionJob
+    });
+    runtime.mount(TB.MusicModule, { api });
+    await settle();
+    selectJobRow(runtime.getTree(), "a1");
+    await settle();
+    const loaded = runtime.getTree();
+    check(
+      "行为：任务加载后原曲是当前试听源",
+      textOf(byTestId(loaded, "music-player")).includes("原曲") && byTestId(loaded, "music-version-v1")?.props?.["data-active"] === "false"
+    );
+    byPlayerTestId(loaded, "music-version-play-v1").props.onClick();
+    await settle();
+    const switched = runtime.getTree();
+    const switchedCard = byTestId(switched, "music-version-v1");
+    check(
+      "行为：点版本播放后版本卡高亮并标记「当前试听」",
+      switchedCard?.props?.["data-active"] === "true" &&
+        [...nodes(switchedCard)].some((node) => node.props?.text === "当前试听")
+    );
+    check(
+      "行为：底部播放栏切到该版本，编辑器仍编辑原曲",
+      textOf(byTestId(switched, "music-player")).includes("裁剪版") &&
+        textOf(byTestId(switched, "music-editor")).includes("原曲")
     );
     runtime.unmount();
   }

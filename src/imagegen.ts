@@ -24,6 +24,7 @@ import { encodePng } from "./png.js";
 import { appendJobLog, messageOf, readJson, writeJsonAtomic, type JobLogEntry } from "./jsonio.js";
 import { applyBackdropToPromptAuto, normalizeKeyColor } from "./keycolor.js";
 import { transparentFraction } from "./bitmap.js";
+import { assetBasePath } from "./links.js";
 
 export type ItemStatus = "empty" | "running" | "ready" | "error";
 
@@ -92,6 +93,10 @@ export interface ImageJobSummary {
   total: number;
   ready: number;
   keyed: number;
+  running: number;
+  failed: number;
+  /** 列表缩略图：第一张成品（优先抠像 PNG）的同源相对 URL。 */
+  preview?: string;
 }
 
 const JOB_ID_PATTERN = /^i[a-z0-9]{4,40}$/;
@@ -188,14 +193,30 @@ export async function listImageJobs(): Promise<ImageJobSummary[]> {
 }
 
 export function summarizeImageJob(job: ImageJob): ImageJobSummary {
+  // 第一张已完成且已有产物的图；优先透明抠像结果，否则原图。
+  const shown = job.items.find(
+    (item) => item.status === "ready" && ((typeof item.keyedFile === "string" && item.keyedFile !== "") || (typeof item.file === "string" && item.file !== ""))
+  );
+  const previewFile =
+    shown === undefined
+      ? undefined
+      : typeof shown.keyedFile === "string" && shown.keyedFile !== ""
+        ? shown.keyedFile
+        : shown.file;
+  const previewBase = assetBasePath(`/dsh-game-material-master/image-assets/${job.id}/`);
   return {
     id: job.id,
     name: job.name,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     total: job.items.length,
+    running: job.items.filter((item) => item.status === "running").length,
+    failed: job.items.filter((item) => item.status === "error").length,
     ready: job.items.filter((item) => item.status === "ready").length,
-    keyed: job.items.filter((item) => item.keyedFile !== undefined).length
+    keyed: job.items.filter((item) => item.keyedFile !== undefined).length,
+    ...(previewFile === undefined
+      ? {}
+      : { preview: `${previewBase}${previewFile.split("/").map(encodeURIComponent).join("/")}` })
   };
 }
 

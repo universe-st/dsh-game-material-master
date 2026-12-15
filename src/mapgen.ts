@@ -167,6 +167,8 @@ export interface MapProjectSummary {
   tilesetCount: number;
   tileCount: number;
   stages: Record<MapStage, MapStageState>;
+  /** 列表缩略图：`preview/map.png`（存在时）的同源相对 URL。 */
+  preview?: string;
 }
 
 // ── 路径与 id ─────────────────────────────────────────────────────────────
@@ -407,6 +409,13 @@ export async function listMapProjects(): Promise<MapProjectSummary[]> {
 }
 
 export async function summarizeMapProject(project: MapProject): Promise<MapProjectSummary> {
+  let preview: string | undefined;
+  try {
+    const info = await stat(join(mapProjectDir(project.id), "preview", "map.png"));
+    if (info.isFile()) preview = `${mapAssetBase(project.id)}preview/map.png`;
+  } catch {
+    // 还没点过「预览」：不返回预览地址，界面用线性图标兜底。
+  }
   return {
     id: project.id,
     name: project.name,
@@ -414,7 +423,8 @@ export async function summarizeMapProject(project: MapProject): Promise<MapProje
     grid: project.grid,
     tilesetCount: project.tilesets.length,
     tileCount: flatTiles(project.tilesets).length,
-    stages: project.stages
+    stages: project.stages,
+    ...(preview === undefined ? {} : { preview })
   };
 }
 

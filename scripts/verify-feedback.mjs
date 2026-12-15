@@ -342,9 +342,9 @@ const api = new Proxy(
  * 本地却什么都看不出来。数字变了就说明 Hook 顺序改了，必须同步这里的槽位。
  */
 const EXPECTED_HOOKS = {
-  StudioPanel: 22,
-  ImageModule: 19,
-  SequenceModule: 18
+  StudioPanel: 23,
+  ImageModule: 23,
+  SequenceModule: 19
 };
 
 /**
@@ -889,6 +889,7 @@ function makeImageJob(overrides = {}) {
     name: "图片任务",
     assetBase: "/dsh-game-material-master/image-assets/i1/",
     updatedAt: 2,
+    supportsRunImageIndex: true,
     prompt: "一只猫",
     suffix: "",
     refs: [],
@@ -935,11 +936,14 @@ function makeSequenceJob(overrides = {}) {
  *   14 useStudioIntent（useState，深链接意图）/
  *   15 loadedDrafts(useRef，上次从宿主读到的草稿；不读槽位)/
  *   16 imageSaveQueue(useRef，仅 Image)/ 17 jobIdRef(useRef)/
- *   18 loadState(useRef，加载 epoch/seq/applied)
+ *   18 loadState(useRef，加载 epoch/seq/applied)/
+ *   19 selectedIndex(useState，结果选中高亮)/
+ *   20 zoomIndex(useState，放大预览)/
+ *   21 saveState(useState，保存状态提示)
  * SequenceModule 是同样顺序，没有 16 的 imageSaveQueue，所以共 18 个 Hook。
  * 这里只给 useState 槽位喂值；ref 槽位不读值，但同样占下标。
  */
-function renderModule(component, job, tasks) {
+function renderModule(component, job, tasks, state = {}, customApi = api) {
   const base = [
     0,
     [job],
@@ -947,14 +951,28 @@ function renderModule(component, job, tasks) {
     job,
     null,
     false,
-    job.prompt ?? "",
-    job.suffix ?? "",
+    state.promptDraft ?? job.prompt ?? "",
+    state.suffixDraft ?? job.suffix ?? "",
     { ...(job.settings ?? {}) },
     { ...(job.keying ?? {}) }
   ];
-  HOOK.slots = [...base, undefined, tasks.map, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+  HOOK.slots = [
+    ...base,
+    undefined,
+    tasks.map,
+    null,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    state.selectedIndex ?? null,
+    state.zoomIndex ?? null,
+    state.saveState ?? "idle"
+  ];
   HOOK.cursor = 0;
-  const tree = component({ api });
+  const tree = component({ api: customApi });
   return { tree, overflow: false, hooks: HOOK.cursor };
 }
 
@@ -1018,6 +1036,169 @@ if (typeof ImageModule === "function") {
     const approvedTree = renderModule(ImageModule, approvedJob, makeTasks()).tree;
     check("已通过的显示「已通过」", approveLabels(approvedTree).includes("已通过"), approveLabels(approvedTree).join("、"));
     check("未就绪的那张「通过」被禁用", collect(approvedTree, (node) => node.props?.className === "SPR_btn" && textOf(node) === "通过").every((node) => node.props.disabled === true));
+
+    // ── UI 打磨回归：自适应画廊 / 选中高亮 / 快捷操作 / 原位失败 / 提示词区 ──
+    const withClass = (tree, name) =>
+      collect(tree, (node) => typeof node.props?.className === "string" && node.props.className.split(/\s+/).includes(name));
+    const byTestId = (tree, id) => collect(tree, (node) => node.props?.["data-testid"] === id);
+    const buttonByTestId = (tree, id) => byTag(tree, "button").find((node) => node.props["data-testid"] === id);
+    check("结果区是自适应画廊容器", byClass(idle.tree, "SPR_grid SPR_imgGallery").length === 1);
+    check("结果卡片带 SPR_imgCard 标记", withClass(idle.tree, "SPR_imgCard").length === 2, `${withClass(idle.tree, "SPR_imgCard").length} 个`);
+    check(
+      "结果图使用原比例缩略图（不是固定 1:1）",
+      byClass(idle.tree, "SPR_imgThumb").length === 2 && byClass(idle.tree, "SPR_thumb").length === 0
+    );
+    check(
+      "每张结果都有放大与下载快捷操作",
+      withClass(idle.tree, "SPR_imgQuick").length === 2 &&
+        byTestId(idle.tree, "image-quick-zoom-0").length === 1 &&
+        byTestId(idle.tree, "image-quick-download-1").length === 1
+    );
+    const quickDownload = byTag(idle.tree, "a").find((node) => node.props["data-testid"] === "image-quick-download-1");
+    check(
+      "快捷下载指向原图并带 download 名称",
+      quickDownload !== undefined &&
+        String(quickDownload.props.href).endsWith("/out/2.png") &&
+        quickDownload.props.download === "image-2.png",
+      quickDownload === undefined ? "缺快捷下载" : `${quickDownload.props.href} / ${quickDownload.props.download}`
+    );
+    const selected = renderModule(ImageModule, makeImageJob(), makeTasks(), { selectedIndex: 0 });
+    check(
+      "选中的结果卡片高亮并显示已选标签",
+      withClass(selected.tree, "SPR_imgCard").filter((node) => node.props["data-selected"] === "true").length === 1 &&
+        byClass(selected.tree, "SPR_chip").some((node) => textOf(node) === "已选中")
+    );
+    const zoomed = renderModule(ImageModule, makeImageJob(), makeTasks(), { zoomIndex: 0 });
+    check(
+      "放大预览弹层出现且可下载原图",
+      byClass(zoomed.tree, "SPR_imgZoomImg").length === 1 &&
+        byTestId(zoomed.tree, "image-zoom-download").length >= 1 &&
+        byTestId(zoomed.tree, "image-zoom-close").length === 1
+    );
+    const failedJob = makeImageJob();
+    failedJob.items = [
+      { status: "error", source: "generated", error: "上游超时" },
+      { status: "ready", source: "generated", file: "out/2.png", updatedAt: 2 }
+    ];
+    const failedRender = renderModule(ImageModule, failedJob, makeTasks());
+    const failBox = byClass(failedRender.tree, "SPR_imgFail");
+    check(
+      "失败图在原图位显示错误与重试按钮",
+      failBox.length === 1 && textOf(failBox[0]).includes("上游超时") && textOf(failBox[0]).includes("重试"),
+      textOf(failBox[0] ?? {})
+    );
+    check(
+      "失败卡片标记 data-failed 且不显示遮罩",
+      withClass(failedRender.tree, "SPR_imgCard").some((node) => node.props["data-failed"] === "true") &&
+        overlays(failedRender.tree).length === 0
+    );
+    const retryCalls = [];
+    const retryApi = {
+      runImageJob: async (payload) => {
+        retryCalls.push(payload);
+        return { ok: true };
+      },
+      getImageJob: async () => failedJob,
+      listImageJobs: async () => ({ jobs: [failedJob] })
+    };
+    const retryTree = renderModule(ImageModule, failedJob, makeTasks(), {}, retryApi).tree;
+    check("失败卡片渲染时不自动重试（避免重复计费）", retryCalls.length === 0);
+    const retryBtn = byTag(retryTree, "button").find((node) => node.props["data-testid"] === "image-retry-0");
+    check("失败卡片有可点击的原位重试按钮", retryBtn !== undefined);
+    check(
+      "失败卡片只有一个重试入口（不再重复渲染「重新生成」）",
+      (() => {
+        const ids = byTag(failedRender.tree, "button").map((node) => node.props["data-testid"]);
+        return ids.filter((id) => id === "image-retry-0" || id === "image-regenerate-0").length === 1 &&
+          ids.includes("image-retry-0") &&
+          !ids.includes("image-regenerate-0");
+      })()
+    );
+    retryBtn?.props.onClick();
+    await new Promise((resolve) => setImmediate(resolve));
+    check(
+      "点击失败卡片的重试只按 index 提交该张（不传 count）",
+      retryCalls.length === 1 && retryCalls[0].jobId === "i1" && retryCalls[0].index === 0 && retryCalls[0].count === undefined,
+      JSON.stringify(retryCalls)
+    );
+    const legacyJob = makeImageJob({ supportsRunImageIndex: false });
+    legacyJob.items = [{ status: "error", source: "generated", error: "上游超时" }];
+    const legacyCalls = [];
+    const legacyApi = {
+      runImageJob: async (payload) => {
+        legacyCalls.push(payload);
+        return { ok: true };
+      },
+      getImageJob: async () => legacyJob,
+      listImageJobs: async () => ({ jobs: [legacyJob] })
+    };
+    const legacyTree = renderModule(ImageModule, legacyJob, makeTasks(), {}, legacyApi).tree;
+    const legacyWarning = byTag(legacyTree, "p").find((node) => node.props["data-testid"] === "image-index-unsupported");
+    check(
+      "旧宿主缺少能力标记时显示重启提示",
+      legacyWarning !== undefined && textOf(legacyWarning).includes("重启 DSH Desktop"),
+      textOf(legacyWarning ?? {})
+    );
+    const legacyBtn = byTag(legacyTree, "button").find((node) => node.props["data-testid"] === "image-retry-0");
+    check("旧宿主下重试按钮仍可见以便提示", legacyBtn !== undefined);
+    legacyBtn?.props.onClick();
+    await new Promise((resolve) => setImmediate(resolve));
+    check("旧宿主点重试绝不发送 runImageJob", legacyBtn !== undefined && legacyCalls.length === 0, JSON.stringify(legacyCalls));
+    const regenCalls = [];
+    const readyJob = makeImageJob();
+    const regenApi = {
+      runImageJob: async (payload) => {
+        regenCalls.push(payload);
+        return { ok: true };
+      },
+      getImageJob: async () => readyJob,
+      listImageJobs: async () => ({ jobs: [readyJob] })
+    };
+    const regenTree = renderModule(ImageModule, readyJob, makeTasks(), {}, regenApi).tree;
+    const regenBtn = byTag(regenTree, "button").find((node) => node.props["data-testid"] === "image-regenerate-1");
+    check("就绪卡片有「重新生成」按钮", regenBtn !== undefined);
+    regenBtn?.props.onClick();
+    await new Promise((resolve) => setImmediate(resolve));
+    check(
+      "重新生成只按 index 提交该张（不传 count）",
+      regenCalls.length === 1 && regenCalls[0].jobId === "i1" && regenCalls[0].index === 1 && regenCalls[0].count === undefined,
+      JSON.stringify(regenCalls)
+    );
+    const busyRegen = renderModule(ImageModule, makeImageJob(), makeTasks(["img:job"]));
+    const busyRegenBtn = byTag(busyRegen.tree, "button").find((node) => node.props["data-testid"] === "image-regenerate-0");
+    check("busy 时重新生成按钮禁用", busyRegenBtn !== undefined && busyRegenBtn.props.disabled === true);
+    const busyRetryJob = makeImageJob();
+    busyRetryJob.items = [{ status: "error", source: "generated", error: "上游超时" }];
+    const busyRetry = renderModule(ImageModule, busyRetryJob, makeTasks(["img:upload"]));
+    const busyRetryBtn = byTag(busyRetry.tree, "button").find((node) => node.props["data-testid"] === "image-retry-0");
+    check("其他任务在跑时原位重试按钮也禁用", busyRetryBtn !== undefined && busyRetryBtn.props.disabled === true);
+    const dirty = renderModule(ImageModule, makeImageJob(), makeTasks(), { promptDraft: "改过的提示词" });
+    const dirtyState = byTestId(dirty.tree, "image-save-state")[0];
+    check(
+      "提示词区显示字数与未保存状态",
+      textOf(byTestId(dirty.tree, "image-prompt-count")[0] ?? {}).includes("字") &&
+        textOf(dirtyState ?? {}) === "有未保存改动",
+      textOf(dirtyState ?? {})
+    );
+    const saving = renderModule(ImageModule, makeImageJob(), makeTasks(), { saveState: "saving" });
+    check("保存中状态可见", textOf(byTestId(saving.tree, "image-save-state")[0] ?? {}) === "正在保存…");
+    check("提示词区不再自动追加风格要求（没有增强按钮）", buttonByTestId(idle.tree, "image-enhance-prompt") === undefined);
+    const advanced = byTestId(idle.tree, "image-advanced")[0];
+    check(
+      "高级参数折叠在 details 里且保留尺寸控件",
+      advanced?.type === "details" &&
+        byTag(advanced, "textarea").some((node) => node.props.placeholder === "统一附加提示词（可留空）") &&
+        byTag(advanced, "select").some((node) => node.props["data-testid"] === "image-size-mode")
+    );
+    const generateBtn = buttonByTestId(idle.tree, "image-generate");
+    check(
+      "主生成按钮常显且文案保持「生成 N 张」",
+      generateBtn !== undefined &&
+        textOf(generateBtn) === "生成 2 张" &&
+        generateBtn.props["data-primary"] === "true" &&
+        generateBtn.props.disabled === false
+    );
+    check("计费提示与主生成按钮同区常显", textOf(idle.tree).includes("按当前生图后端的账号价格计费，实际以平台账单为准"));
   }
 }
 
@@ -1220,6 +1401,83 @@ section("功能管理（隐藏模块）");
     textOf(none.tree).includes("所有功能都已被隐藏") && textOf(none.tree).includes("功能管理"),
     textOf(none.tree).slice(0, 120)
   );
+
+  // ── 顶部模块栏的图标 / 单行标题 / 悬停与无障碍提示 ─────────────────────
+  {
+    const navs = collect(all.tree, (node) => node.props?.className === "SPR_modules SPR_modulesNav");
+    check("顶部模块栏带独立作用域类", navs.length === 1, `${navs.length} 个`);
+    const buttons = byClass(all.tree, "SPR_module");
+    const svgsOf = (button) => collect(button, (node) => node.type === "svg");
+    const iconLists = buttons.map(svgsOf);
+    check(
+      "每个模块页签都有一个线性图标",
+      buttons.length === MODULE_COUNT && iconLists.every((list) => list.length === 1),
+      iconLists.map((list) => list.length).join("、")
+    );
+    const signature = (svg) =>
+      JSON.stringify(
+        collect(svg, (node) => typeof node.type === "string" && node.type !== "svg").map((node) => [
+          node.type,
+          node.props?.d ?? "",
+          node.props?.cx ?? "",
+          node.props?.cy ?? "",
+          node.props?.r ?? ""
+        ])
+      );
+    check(
+      "八种模块图标各不相同（不是同一个占位图）",
+      new Set(iconLists.map((list) => signature(list[0]))).size === MODULE_COUNT,
+      `${new Set(iconLists.map((list) => signature(list[0]))).size} 种`
+    );
+    check(
+      "图标使用 currentColor 描边线性风格且对读屏隐藏",
+      iconLists.every(([svg]) =>
+        svg !== undefined &&
+        svg.props?.fill === "none" &&
+        svg.props?.stroke === "currentColor" &&
+        svg.props?.["aria-hidden"] === "true"
+      )
+    );
+    const titleOf = (button) => textOf(collect(button, (node) => node.props?.className === "SPR_moduleTitle")[0]);
+    const expectedTitles = visibleModulesOf([]).map((entry) => entry.title);
+    check(
+      "页签标题仍是完整的单行标题文本",
+      buttons.map(titleOf).join("、") === expectedTitles.join("、"),
+      buttons.map(titleOf).join("、")
+    );
+    const hints = buttons.map((button) => {
+      const hint = collect(button, (node) => node.props?.className === "SPR_moduleHint")[0];
+      return {
+        button,
+        hintText: textOf(hint),
+        describedBy: button.props?.["aria-describedby"],
+        hintId: hint?.props?.id,
+        title: button.props?.title
+      };
+    });
+    check(
+      "说明移到悬停提示（title）",
+      hints.every((entry) => typeof entry.title === "string" && entry.title.length > 0 && entry.title === entry.hintText),
+      hints.map((entry) => entry.title).join(" | ").slice(0, 120)
+    );
+    check(
+      "说明通过 aria-describedby 关联到读屏可见的隐藏文本",
+      hints.every((entry) => typeof entry.describedBy === "string" && entry.describedBy === entry.hintId),
+      hints.map((entry) => entry.describedBy).join("、")
+    );
+    const rigButton = buttons.find((button) => button.props?.["data-module"] === "rig");
+    check(
+      "实验性角标仍留在 rig 页签里",
+      rigButton !== undefined && collect(rigButton, (node) => node.props?.className === "SPR_expTag").length === 1
+    );
+    const activeButtons = buttons.filter((button) => button.props?.["data-active"] === "true");
+    check(
+      "当前页签标有 aria-current",
+      activeButtons.length === 1 && activeButtons[0].props?.["aria-current"] === "true"
+    );
+    const hiddenHints = buttons.filter((button) => collect(button, (node) => node.props?.className === "SPR_moduleHint").length === 1);
+    check("每个页签仍保留说明原文（供悬停 / 读屏 / 搜索）", hiddenHints.length === MODULE_COUNT);
+  }
 
   // ── 侧栏入口的菜单按钮 ──────────────────────────────────────────────────
   //
@@ -1582,7 +1840,7 @@ section("图片提示词保存与生成时序");
     getImageJob: async () => job,
     listImageJobs: async () => ({ jobs: [job] })
   };
-  HOOK.slots = [0, [job], job.id, job, null, false, "latest typed prompt", "", {...job.settings}, {...job.keying}, undefined, {}, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+  HOOK.slots = [0, [job], job.id, job, null, false, "latest typed prompt", "", {...job.settings}, {...job.keying}, undefined, {}, null, undefined, undefined, undefined, undefined, undefined, undefined, null, null, "idle"];
   HOOK.cursor = 0;
   const tree = ImageModule({ api: apiQueued });
   const prompt = byTag(tree, "textarea").find(node => node.props.placeholder === "描述你要生成的图片…");
@@ -1640,6 +1898,341 @@ section("项目 / 任务行：选择与复制是两个独立键盘可达的原�
   // 音效侧栏元信息以前是裸模板串（切英文后「3 条」仍是中文）；现在必须走 T()。
   check("音效侧栏计数走词条表（英文能翻）", source.includes('T("{n0} 条音效"') && source.includes('T("最近 {n0}s"'));
   check("不再有未翻译的条数模板", !source.includes("${entry.takes ?? 0} 条"));
+}
+
+section("共享反馈：骨架 / 空态 / 真实进度 / 复制按钮 / 微交互");
+{
+  const {
+    LoadingOverlay,
+    MediaBox,
+    BusyBadge,
+    LoadingState,
+    EmptyState,
+    InlineNotice,
+    CopyIdButton,
+    progressRatio
+  } = bundle.__test ?? {};
+
+  check(
+    "进度比例支持 0..1 与 0..100，并夹在 0..1（非数字 = 无进度）",
+    progressRatio(0.4) === 0.4 &&
+      progressRatio(40) === 0.4 &&
+      progressRatio(-1) === 0 &&
+      progressRatio(200) === 1 &&
+      progressRatio(undefined) === null &&
+      progressRatio(Number.NaN) === null
+  );
+
+  const withProgress = LoadingOverlay({ show: true, text: "正在生成…", progress: 0.35 });
+  check(
+    "有真实进度时遮罩画进度条（不转圈），宽度与 aria-valuenow 对应 35%",
+    byClass(withProgress, "SPR_ovlProgress").length === 1 &&
+      byClass(withProgress, "SPR_ovlProgress")[0]?.props?.["aria-valuenow"] === 35 &&
+      byClass(withProgress, "SPR_ovlProgressFill")[0]?.props?.style?.width === "35%" &&
+      byClass(withProgress, "SPR_spin").length === 0
+  );
+  const noProgress = LoadingOverlay({ show: true, text: "正在生成…" });
+  check(
+    "无进度时保持忙碌转圈，不假装进度条",
+    byClass(noProgress, "SPR_spin").length === 1 &&
+      byClass(noProgress, "SPR_ovlProgress").length === 0 &&
+      textOf(noProgress).includes("正在生成…")
+  );
+  const zeroProgress = LoadingOverlay({ show: true, text: "排队中…", progress: 0 });
+  check(
+    "进度 0 也是真实进度（0% 进度条，不退回转圈）",
+    byClass(zeroProgress, "SPR_ovlProgressFill")[0]?.props?.style?.width === "0%" &&
+      byClass(zeroProgress, "SPR_spin").length === 0
+  );
+
+  const media = MediaBox({ overlay: true, text: "生成中", progress: 0.5, children: null });
+  check(
+    "MediaBox 把真实进度透传给遮罩",
+    byClass(media, "SPR_ovlProgressFill")[0]?.props?.style?.width === "50%"
+  );
+
+  const badgeProgress = BusyBadge({ show: true, text: "有任务在跑…", progress: 0.5 });
+  check(
+    "BusyBadge 有进度时显示进度条 + 百分比",
+    byClass(badgeProgress, "SPR_busyBar").length === 1 &&
+      byClass(badgeProgress, "SPR_busyBarFill")[0]?.props?.style?.width === "50%" &&
+      textOf(badgeProgress).includes("50%") &&
+      textOf(badgeProgress).includes("有任务在跑…")
+  );
+  const badgeBusy = BusyBadge({ show: true, text: "处理中" });
+  check(
+    "BusyBadge 无进度时仍是转圈",
+    byClass(badgeBusy, "SPR_spinSm").length === 1 &&
+      byClass(badgeBusy, "SPR_busyBar").length === 0
+  );
+
+  const loading = LoadingState({ label: "正在载入…", rows: 2 });
+  check(
+    "加载态用轻量骨架占位（不摆假内容），带 role=status / aria-busy",
+    byClass(loading, "SPR_skel").length >= 3 &&
+      loading.props?.role === "status" &&
+      loading.props?.["aria-busy"] === "true" &&
+      textOf(loading).includes("正在载入…")
+  );
+
+  const empty = EmptyState({ art: "image", title: "还没有图片", hint: "先上传一张" });
+  const art = collect(empty, (node) => node.type === "svg" && node.props?.className === "SPR_emptyArt")[0];
+  check(
+    "空状态带线性 SVG 引导（stroke=currentColor、无填充）与主文案 / 说明",
+    art !== undefined &&
+      art.props.fill === "none" &&
+      art.props.stroke === "currentColor" &&
+      textOf(empty).includes("还没有图片") &&
+      textOf(empty).includes("先上传一张")
+  );
+  const variants = ["image", "video", "music", "audio", "list", "spark", "box"];
+  check(
+    "常见空状态插图都有线稿版本",
+    variants.every((variant) => collect(EmptyState({ art: variant, title: variant }), (n) => n.type === "svg").length === 1)
+  );
+
+  let closed = 0;
+  const okNotice = InlineNotice({ notice: { kind: "ok", text: "已保存" } });
+  const errNotice = InlineNotice({ notice: { kind: "error", text: "保存失败" }, onClose: () => { closed += 1; } });
+  const closeButtons = collect(
+    errNotice,
+    (node) => node.type === "button" && String(node.props?.className ?? "").split(/\s+/u).includes("SPR_noteClose")
+  );
+  check(
+    "成功提示 role=status + 对勾图标",
+    okNotice.props?.role === "status" &&
+      okNotice.props?.["data-kind"] === "ok" &&
+      byClass(okNotice, "SPR_noteGlyph").length === 1
+  );
+  check(
+    "错误提示 role=alert + 关闭按钮",
+    errNotice.props?.role === "alert" &&
+      errNotice.props?.["data-kind"] === "error" &&
+      closeButtons.length === 1 &&
+      textOf(errNotice).includes("保存失败")
+  );
+  closeButtons[0]?.props?.onClick?.();
+  check("点关闭按钮能清掉提示", closed === 1, `${closed} 次`);
+
+  HOOK.slots = [];
+  HOOK.slots[0] = "idle";
+  HOOK.cursor = 0;
+  const idleCopy = CopyIdButton({ id: "proj-42" });
+  check(
+    "复制按钮默认是复制线稿 + 复制 ID",
+    idleCopy.props?.type === "button" &&
+      textOf(idleCopy).includes("复制 ID") &&
+      collect(idleCopy, (n) => n.props?.["data-icon"] === "copy").length === 1
+  );
+  HOOK.slots = [];
+  HOOK.slots[0] = "ok";
+  HOOK.cursor = 0;
+  const okCopy = CopyIdButton({ id: "proj-42" });
+  check(
+    "复制成功显示对勾 + 已复制",
+    okCopy.props?.["data-copied"] === "true" &&
+      textOf(okCopy).includes("已复制") &&
+      collect(okCopy, (n) => n.props?.["data-icon"] === "check").length === 1
+  );
+  HOOK.slots = [];
+  HOOK.slots[0] = "failed";
+  HOOK.cursor = 0;
+  const failedCopy = CopyIdButton({ id: "proj-42" });
+  check(
+    "复制失败显示叉号 + 复制失败",
+    failedCopy.props?.["data-failed"] === "true" &&
+      textOf(failedCopy).includes("复制失败") &&
+      collect(failedCopy, (n) => n.props?.["data-icon"] === "cross").length === 1
+  );
+
+  let copied = "";
+  let stopped = false;
+  Object.defineProperty(globalThis, "navigator", {
+    value: { clipboard: { writeText: async (text) => { copied = String(text); } } },
+    configurable: true
+  });
+  HOOK.slots = [];
+  HOOK.slots[0] = "idle";
+  HOOK.cursor = 0;
+  const liveCopy = CopyIdButton({ id: "proj-99" });
+  await liveCopy.props.onClick({ stopPropagation() { stopped = true; } });
+  check("点复制确实写入剪贴板且不冒泡", copied === "proj-99" && stopped === true, copied);
+
+  Object.defineProperty(globalThis, "navigator", {
+    value: { clipboard: { writeText: async () => { throw new Error("denied"); } } },
+    configurable: true
+  });
+  HOOK.slots = [];
+  HOOK.slots[0] = "idle";
+  HOOK.cursor = 0;
+  const rejectedCopy = CopyIdButton({ id: "proj-77" });
+  let rejectedThrew = false;
+  try {
+    await rejectedCopy.props.onClick({ stopPropagation() {} });
+  } catch {
+    rejectedThrew = true;
+  }
+  check("剪贴板被拒时走兜底且不抛异常", rejectedThrew === false);
+
+  // 忙碌中的缩略图空位带骨架扫光标记；空闲的没有。
+  {
+    const project = makeProject();
+    project.images.upLeft = { status: "empty" };
+    project.jobs = [{ key: "images:all", label: "批量生成八方向图", startedAt: 1, targets: ["upLeft"] }];
+    const tree = renderStage(project, "images", makeTasks()).tree;
+    check(
+      "忙碌中的缩略图空位带 data-busy（骨架扫光）且空闲位不带",
+      byClass(tree, "SPR_thumbEmpty").some((node) => node.props["data-busy"] === "true")
+    );
+    const idleProject = makeProject();
+    idleProject.images.upLeft = { status: "empty" };
+    const idleTree = renderStage(idleProject, "images", makeTasks()).tree;
+    check(
+      "空闲缩略图空位不带 data-busy",
+      byClass(idleTree, "SPR_thumbEmpty").every((node) => node.props["data-busy"] === undefined)
+    );
+  }
+
+  // 全隐藏时走共享空态组件（保留原本文案，界面测试用 raw textOf 也能读到）。
+  {
+    const allHidden = renderStage(makeProject(), "images", makeTasks(), MODULE_KEYS).tree;
+    const emptyBox = collect(allHidden, (node) => node.props?.className === "SPR_emptyState")[0];
+    check(
+      "全隐藏时空状态换成带 SVG 引导的共享空态（文案保留）",
+      emptyBox !== undefined && textOf(emptyBox).includes("所有功能都已被隐藏")
+    );
+  }
+
+  // 新样式统一落在 LoadingOverlay 相关段。
+  {
+    const from = source.indexOf("/* ── 共享反馈细节");
+    const to = source.indexOf("/* ── 实验性标记", from);
+    const block = from >= 0 && to > from ? source.slice(from, to) : "";
+    check("共享反馈样式集中在 LoadingOverlay 相关段", block.includes(".SPR_skel{") && block.includes(".SPR_ovlProgress{"));
+    check(
+      "按钮过渡 / 图片淡入 / 拖拽高亮 / 通知 / 复制反馈样式都在共享段",
+      [
+        ".SPR_btn{transition:",
+        "@keyframes SPR_imgFade",
+        ".SPR_drop[data-over=true]{",
+        ".SPR_noteGlyph{",
+        ".SPR_notice-ok",
+        ".SPR_copyId[data-copied=true]"
+      ].every((needle) => block.includes(needle))
+    );
+    check(
+      "新动画 / 过渡在 prefers-reduced-motion 下全部关闭",
+      /@media \(prefers-reduced-motion: reduce\)\{[\s\S]*?\.SPR_skel[\s\S]*?animation:none[\s\S]*?\.SPR_thumb,\.SPR_sourcePreview[\s\S]*?\.SPR_btn[\s\S]*?transition:none/.test(block)
+    );
+    check(
+      "拖拽区高亮只改已有 .SPR_drop，没有新增拖拽区",
+      (source.match(/onDrop:/g) ?? []).length === 2 && block.includes(".SPR_drop[data-over=true]{")
+    );
+    check(
+      "真实进度有出处：音乐任务徽章用 songsReady / songsTotal",
+      source.includes("progress: (job.songsTotal ?? 0) > 0 ? Math.min(1, (job.songsReady ?? 0) / job.songsTotal) : undefined")
+    );
+  }
+}
+
+section("列表：搜索 / 最近修改排序 / 状态 / 缩略图 / 复制按钮可达性");
+{
+  const { ProjRow: Row, ListThumb, listSortByUpdated, listFilterByQuery, listStatusOf, listStatusText } = bundle.__test ?? {};
+  check("产物暴露列表辅助函数", [ListThumb, listSortByUpdated, listFilterByQuery, listStatusOf, listStatusText].every((fn) => typeof fn === "function"));
+  if (typeof listSortByUpdated === "function") {
+    const sorted = listSortByUpdated([
+      { id: "old", name: "a", updatedAt: 1 },
+      { id: "new", name: "b", updatedAt: 3 },
+      { id: "mid", name: "c", updatedAt: 2 }
+    ]);
+    check("列表按最近修改倒序", sorted.map((entry) => entry.id).join(",") === "new,mid,old", sorted.map((entry) => entry.id).join(","));
+    const iso = listSortByUpdated([
+      { id: "a", updatedAt: "2026-01-01T00:00:00.000Z" },
+      { id: "b", updatedAt: "2026-03-01T00:00:00.000Z" }
+    ]);
+    check("ISO 时间戳同样能排序", iso[0].id === "b", iso.map((entry) => entry.id).join(","));
+    const stable = listSortByUpdated([{ id: "a" }, { id: "b" }, { id: "c" }]);
+    check("缺少 updatedAt 时保持原顺序（不抖动）", stable.map((entry) => entry.id).join(",") === "a,b,c", stable.map((entry) => entry.id).join(","));
+
+    const items = [
+      { id: "p1", name: "Forest Hero" },
+      { id: "p2", name: "沙漠角色" },
+      { id: "abc", name: "Other" }
+    ];
+    check("搜索按名称过滤（不区分大小写）", listFilterByQuery(items, "forest").map((entry) => entry.id).join(",") === "p1");
+    check("搜索也能按 id 过滤", listFilterByQuery(items, "abc").map((entry) => entry.id).join(",") === "abc");
+    check("空搜索显示全部", listFilterByQuery(items, "  ").length === 3);
+    check("搜索不修改原数组", items.length === 3);
+  }
+  if (typeof listStatusOf === "function") {
+    check("图片：有在途请求时优先显示生成状态", listStatusOf("image", {total: 2, running: 1, failed: 1}) === "running");
+    check("图片：失败的图片不能显示为未开始", listStatusOf("image", {total: 1, failed: 1}) === "error");
+    check("图片：全部 ready 即完成，不要求抠像", listStatusOf("image", { total: 2, ready: 2, keyed: 0 }) === "done");
+    check("图片：只完成一部分不算完成", listStatusOf("image", { total: 2, ready: 1, keyed: 1 }) === "partial");
+    check("图片：一张都没 ready 不算完成", listStatusOf("image", { total: 2, ready: 0, keyed: 0 }) === "empty");
+    check("序列帧：只有视频 ready 时不算完成", listStatusOf("sequence", { videoReady: true, frameReady: false, sheetReady: false }) === "partial");
+    check("序列帧：三段都完成才算完成", listStatusOf("sequence", { videoReady: true, frameReady: true, sheetReady: true }) === "done");
+    check(
+      "地图：只有自动 rules 完成时不算完成",
+      listStatusOf("map", { stages: { assets: { status: "idle" }, rules: { status: "done" }, paint: { status: "idle" }, export: { status: "idle" } } }) === "empty"
+    );
+    check(
+      "地图：用户阶段全部完成才算完成",
+      listStatusOf("map", { stages: { assets: { status: "done" }, rules: { status: "done" }, paint: { status: "done" }, export: { status: "done" } } }) === "done"
+    );
+    check(
+      "地图：任一阶段出错报出错",
+      listStatusOf("map", { stages: { assets: { status: "done" }, rules: { status: "done" }, paint: { status: "error" }, export: { status: "idle" } } }) === "error"
+    );
+    check("音乐：busy 报运行中", listStatusOf("music", { busy: true }) === "running");
+    check("音乐：歌曲未全部完成报部分完成", listStatusOf("music", { songsReady: 1, songsTotal: 2 }) === "partial");
+    check("音乐：歌曲全部完成才算完成", listStatusOf("music", { songsReady: 2, songsTotal: 2 }) === "done");
+    check("音效：错误状态不被当成完成", listStatusOf("sfx", { status: "error", takes: 0 }) === "error");
+    check("骨骼：只到骨骼、图集未完成报部分完成", listStatusOf("rig", { rigReady: true, atlasReady: false, hasSource: true }) === "partial");
+    check("状态文案本地化有输出", ["running", "done", "partial", "error", "empty"].every((key) => typeof listStatusText(key) === "string" && listStatusText(key).trim() !== ""));
+  }
+  if (typeof ListThumb === "function") {
+    const withSrc = ListThumb({ src: "/dsh-game-material-master/image-assets/i1/out/a.png", kind: "image" });
+    const img = collect(withSrc, (node) => node.type === "img")[0];
+    const svg = collect(withSrc, (node) => node.type === "svg")[0];
+    check("缩略图带懒加载 / 异步解码", img?.props?.loading === "lazy" && img?.props?.decoding === "async");
+    check("缩略图同时铺线性图标做失败兜底", svg !== undefined && svg.props?.stroke === "currentColor" && svg.props?.fill === "none");
+    const fakeImg = { style: { display: "" } };
+    img?.props?.onError?.({ currentTarget: fakeImg });
+    check("图片加载失败时隐藏 img 露出图标", fakeImg.style.display === "none");
+    const noSrc = ListThumb({ src: null, kind: "sfx" });
+    check("没有预览 URL 时只画线性图标（不发请求）", collect(noSrc, (node) => node.type === "img").length === 0 && collect(noSrc, (node) => node.type === "svg").length === 1);
+  }
+  if (typeof Row === "function") {
+    const rich = Row({
+      id: "p9",
+      name: "带缩略图的行",
+      meta: "图 1/8",
+      active: false,
+      onSelect: () => {},
+      thumbSrc: "/preview.png",
+      thumbKind: "sprite",
+      status: "done",
+      statusText: "已完成"
+    });
+    const richImg = collect(rich, (node) => node.type === "img")[0];
+    const status = collect(rich, (node) => node.props?.className === "SPR_projStatus")[0];
+    check("ProjRow 内渲染懒加载缩略图", richImg?.props?.src === "/preview.png" && richImg?.props?.loading === "lazy");
+    check("ProjRow 显示状态点与文案", status?.props?.["data-status"] === "done" && textOf(status).includes("已完成"));
+    check("带缩略图 / 状态时仍只有两个原生按钮", collect(rich, (node) => node.type === "button").length === 2);
+    const richNoStatus = Row({ id: "p10", name: "无状态行", onSelect: () => {}, thumbKind: "music" });
+    check("未给状态时不画多余状态点", collect(richNoStatus, (node) => node.props?.className === "SPR_projStatus").length === 0);
+  }
+  check(
+    "复制按钮默认隐藏，悬停 / 聚焦 / 触屏可见",
+    source.includes(".SPR_projRowCopy{opacity:0") &&
+      source.includes(".SPR_projRow:hover .SPR_projRowCopy") &&
+      source.includes(".SPR_projRow:focus-within .SPR_projRowCopy") &&
+      source.includes(".SPR_projRowCopy:focus-visible") &&
+      source.includes("@media (hover:none),(pointer:coarse){.SPR_projRowCopy{opacity:1}}")
+  );
+  check("地图 / 45° 菜单搜索框用冷色面板变量", source.includes("background:var(--map-panel,#252b35)") && source.includes("border-color:var(--map-border,#3a4350)"));
+  check("所有列表都接入搜索（含 JobSidebar / 音乐 / 音效 / 地图 / 45° / 骨骼）", (source.match(/listSearchBox\(/g) ?? []).length >= 8, String((source.match(/listSearchBox\(/g) ?? []).length));
 }
 
 report();

@@ -599,6 +599,14 @@ React 可能延后执行状态更新函数，合并前先捕获旧值，避免�
 - `node scripts/verify-music-client.mjs` 和 `node scripts/verify-sfx-client.mjs` 覆盖音乐、音效的新建、切换和轮询。
 - `node scripts/verify-feedback.mjs` 和 `node scripts/verify-map-client.mjs` 检查侧栏及地图菜单。项目选择和复制 ID 使用同级原生按钮，键盘应能分别聚焦。
 
+### 工作台界面与单张重试
+
+顶部模块栏使用独立的 `SPR_modulesNav` 样式。搜索按项目名称或 ID 过滤，保留当前选择。列表缩略图使用摘要可选的 `preview` 同源路径，不为每一行请求详情。旧宿主或没有预览的项目显示类型图标。两种地图都只读已有的 `preview/map.png`，打开菜单不会触发渲染。
+
+图片画廊的单张重试和重新生成统一使用 `runImageJob({jobId,index})`，下标从 0 起。`count` 表示批量生成前几张，不能用于重试某一张。客户端收到 `supportsRunImageIndex: true` 后才能发出单张请求。宿主升级需要重启 DSH。`node scripts/verify-image-index.mjs` 用本地模拟服务检查第 3 张重试只发一个请求，`node scripts/verify-list-summaries.mjs` 检查缩略图和反代路径。
+
+音乐底部播放器与编辑区共用音频元素。试听其他版本时，原曲编辑波形暂停跟踪，避免将不同版本的时长映射到原曲。音效可见后按需解码，最多两条并发，切换任务时取消并释放资源。浏览器验收要覆盖深链先返回任务、列表后挂载的顺序，检查无需点击播放即可看到波形。
+
 ### 抽帧与合成
 
 `ffmpeg` 用 `fps = 帧数 / 视频时长` 按时长平均取样。抽帧抽到的是**工作尺寸**
@@ -2675,7 +2683,6 @@ X-Api-Request-Id: <uuid>
 ## 许可
 
 [MIT](LICENSE)
-
 
 
 

@@ -31,6 +31,7 @@ import {
 } from "./directions.js";
 import { DEFAULT_CONFIG, ROW_ORDER_VERSION, isLegacyRowOrder, loadConfig, projectsRoot, type Config } from "./config.js";
 import { normalizeKeyColor } from "./keycolor.js";
+import { assetBasePath } from "./links.js";
 
 export type NodeStatus = "empty" | "running" | "ready" | "error";
 export type StageKey = "images" | "videos" | "frames" | "sheet";
@@ -328,6 +329,8 @@ export interface ProjectSummary {
   videoReady: number;
   framesReady: number;
   sheetReady: boolean;
+  /** 列表缩略图：项目内相对产物路径拼成的同源相对 URL（支持反代前缀）。 */
+  preview?: string;
 }
 
 export function projectDir(id: string): string {
@@ -578,6 +581,18 @@ export async function listProjects(): Promise<ProjectSummary[]> {
 }
 
 export function summarize(project: Project): ProjectSummary {
+  // 列表缩略图优先用正面图（八方向角色的主视图），没有就退回第一个有文件的方位。
+  // 只看 project.json 里已有的 file，不额外读盘、不拉详情。
+  const preferredKey = DIRECTION_KEYS.includes("front") ? "front" : DIRECTION_KEYS[0];
+  let previewFile: string | undefined;
+  for (const key of [preferredKey, ...DIRECTION_KEYS]) {
+    const file = project.images[key]?.file;
+    if (typeof file === "string" && file !== "") {
+      previewFile = file;
+      break;
+    }
+  }
+  const previewBase = assetBasePath(`/dsh-game-material-master/assets/${project.id}/`);
   return {
     id: project.id,
     name: project.name,
@@ -588,7 +603,10 @@ export function summarize(project: Project): ProjectSummary {
     imageReady: DIRECTION_KEYS.filter((k) => project.images[k]?.status === "ready").length,
     videoReady: DIRECTION_KEYS.filter((k) => project.videos[k]?.status === "ready").length,
     framesReady: DIRECTION_KEYS.filter((k) => project.frames[k]?.status === "ready").length,
-    sheetReady: project.sheet.status === "ready"
+    sheetReady: project.sheet.status === "ready",
+    ...(previewFile === undefined
+      ? {}
+      : { preview: `${previewBase}${previewFile.split("/").map(encodeURIComponent).join("/")}` })
   };
 }
 

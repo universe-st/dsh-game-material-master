@@ -311,6 +311,7 @@ for (const file of files) {
   checkFramePickContracts(text, label);
   checkInputAndZoomContracts(text, label);
   checkDraftContracts(text, label);
+  checkImageWorkbenchContracts(text, label);
 
   const renderers = renderersIn(text);
   check(`${label}：找到阶段渲染函数`, renderers.size > 0, [...renderers.keys()].join("、"));
@@ -521,6 +522,134 @@ for (const file of files) {
   ]) {
     check(`浏览器半区：有 ${className} 的样式`, new RegExp(`\\.${className}\\{`).test(clientText));
   }
+}
+
+// ── 全局视觉规范：字号 / 控件高度 / 卡片与 chip / 响应式 / 不堆 !important ──
+//
+// 这些口径缺了不会报错，只会「看着不像一个产品」：同一种按钮忽大忽小、
+// chip 被后面的同名规则覆盖回 11px、窄面板下正文贴边。把设计 token 与
+// 通用控件的取值钉住，改样式时只能整体调 token，不能在某处偷偷写死。
+{
+  const clientText = readFileSync(fileURLToPath(new URL("../src/client.ts", import.meta.url)), "utf8");
+  const start = clientText.indexOf("const CSS = `");
+  const end = clientText.indexOf("`;", start);
+  const css = start >= 0 && end > start ? clientText.slice(start, end) : "";
+  check("浏览器半区：能取出样式表", css.length > 1000, `${css.length} 字符`);
+  check(
+    "浏览器半区：全局视觉 token 覆盖所有独立挂载点（主面板 / 设置页 / 侧栏菜单 / 遮罩弹层）",
+    [".SPR_root", ".SPR_settings", ".SPR_railGlyph", ".SPR_railMenu", ".SPR_gateMask", ".SPR_zoomMask", ".SPR_mapEdDlgMask", ".SPR_isoDlgMask"].every(
+      (selector) => new RegExp(`${selector.replace(".", "\\.")}\\b`).test(/(\.SPR_root,[^{]*)\{/.exec(css)?.[1] ?? "")
+    ) &&
+      (() => {
+        const body = /\.SPR_root,[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+        return /--spr-fs-sm:12px/.test(body) && /--spr-fs-base:13px/.test(body) && /--spr-fs-title:16px/.test(body) && /--spr-control-h:32px/.test(body);
+      })()
+  );
+  check(
+    "浏览器半区：.SPR_root 的定高滚动布局只属于它自己（设置页不套用）",
+    (() => {
+      const rootLayout = /\.SPR_root\{([^}]*)\}/.exec(css)?.[1] ?? "";
+      const settingsRule = /\.SPR_settings\{([^}]*)\}/.exec(css)?.[1] ?? "";
+      return (
+        /display:flex/.test(rootLayout) &&
+        /height:100%/.test(rootLayout) &&
+        /overflow-y:auto/.test(rootLayout) &&
+        settingsRule !== "" &&
+        !/height:100%/.test(settingsRule) &&
+        !/overflow-y:auto/.test(settingsRule)
+      );
+    })()
+  );
+  check(
+    "浏览器半区：通用按钮与输入框高度走 --spr-control-h",
+    /\.SPR_btn\{[^}]*min-height:var\(--spr-control-h\)/.test(css) &&
+      /\.SPR_input\{[^}]*min-height:var\(--spr-control-h\)/.test(css)
+  );
+  check(
+    "浏览器半区：小按钮保持紧凑（小一号高度 token）",
+    /\.SPR_btn-mini\{[^}]*--spr-control-h-sm/.test(css) &&
+      /\.SPR_miniBtn\{[^}]*--spr-control-h-sm/.test(css)
+  );
+  check(
+    "浏览器半区：.SPR_chip 只定义一次（不再被模块段的同名规则盖回 11px）",
+    (css.match(/\.SPR_chip\{/g) ?? []).length === 1
+  );
+  check(
+    "浏览器半区：卡片 / 按钮 / 输入框 / chip 的基础色走 DSH token，不写死 hex",
+    [".SPR_card\\{", ".SPR_btn\\{", ".SPR_input\\{", ".SPR_chip\\{"].every((pattern) => {
+      const match = new RegExp(pattern + "([^}]*)\\}").exec(css);
+      return match !== null && !/#[0-9a-fA-F]{3,8}/.test(match[1]);
+    })
+  );
+  check(
+    "浏览器半区：窄面板有响应式收紧留白",
+    /@media \(max-width:720px\)\{[\s\S]*?\.SPR_root\{--spr-page-x:12px/.test(css)
+  );
+  check("浏览器半区：样式里不堆 !important", !/!important/.test(css));
+}
+
+// ── 顶部模块栏（StudioPanel）：八个线性图标 / 单行标题 / 悬停与无障碍说明 ──
+//
+// 只钉新增的 `SPR_modulesNav` 作用域和关键视觉契约：Rig 也在用同名
+// `.SPR_modules` / `.SPR_module`，新样式必须只覆盖 StudioPanel 的导航，
+// 不能让 Rig 的阶段条跟着变样。
+{
+  const clientText = readFileSync(fileURLToPath(new URL("../src/client.ts", import.meta.url)), "utf8");
+  const iconBlock = (clientText.match(/function ModuleGlyph\(props\) \{[\s\S]*?\n    \}\n/) ?? [])[0] ?? "";
+  const moduleKeys = ["sprite", "image", "sequence", "rig", "iso", "map", "music", "sfx"];
+  check(
+    "顶部模块栏：八种模块各有专属线性图标",
+    moduleKeys.every((key) => iconBlock.includes(`case "${key}":`)),
+    moduleKeys.filter((key) => !iconBlock.includes(`case "${key}":`)).join("、")
+  );
+  check(
+    "顶部模块栏：图标是原创描边 SVG 且对读屏隐藏",
+    /viewBox: "0 0 20 20"/.test(iconBlock) &&
+      /fill: "none"/.test(iconBlock) &&
+      /stroke: "currentColor"/.test(iconBlock) &&
+      /"aria-hidden": "true"/.test(iconBlock),
+    "缺少 viewBox / fill:none / stroke:currentColor / aria-hidden"
+  );
+  check(
+    "顶部模块栏：每个页签渲染对应图标",
+    /h\(ModuleGlyph, \{ moduleKey: entry\.key/.test(clientText)
+  );
+  check(
+    "顶部模块栏：新样式限定在 SPR_modulesNav 作用域内（不影响 Rig 同名样式）",
+    /className: "SPR_modules SPR_modulesNav"/.test(clientText) &&
+      /\.SPR_modulesNav \.SPR_module\{/.test(clientText) &&
+      /\.SPR_module\{[^}]*display:flex;flex-direction:column/.test(clientText),
+    "基础 .SPR_module 应保持 Rig 的纵向布局，覆盖规则必须带 .SPR_modulesNav 前缀"
+  );
+  check(
+    "顶部模块栏：标题紧凑单行",
+    /\.SPR_modulesNav \.SPR_moduleTitle\{[^}]*white-space:nowrap/.test(clientText)
+  );
+  check(
+    "顶部模块栏：说明移到悬停（title）与无障碍提示（aria-describedby + 视觉隐藏）",
+    /title: entry\.hint/.test(clientText) &&
+      /"aria-describedby": `SPR_module_hint_\$\{entry\.key\}`/.test(clientText) &&
+      /\.SPR_modulesNav \.SPR_moduleHint\{[^}]*clip-path:inset\(50%\)/.test(clientText),
+    "需要 title、aria-describedby 与 sr-only 样式三处齐全"
+  );
+  check(
+    "顶部模块栏：选中态使用主题色浅底与下划线",
+    /\.SPR_modulesNav \.SPR_module\[data-active=true\]\{[^}]*color-mix\(in srgb, var\(--dsw-alias-state-business-primary/.test(clientText) &&
+      /\.SPR_modulesNav \.SPR_module\[data-active=true\]::after\{[^}]*background:var\(--dsw-alias-state-business-primary/.test(clientText),
+    "缺少选中浅底或下划线规则"
+  );
+  check(
+    "顶部模块栏：窄容器自适应（横向滚动 + 容器查询收缩）",
+    /\.SPR_modulesNav\{[^}]*container-type:inline-size/.test(clientText) &&
+      /\.SPR_modulesNav\{[^}]*overflow-x:auto/.test(clientText) &&
+      /@container \(max-width: 640px\)/.test(clientText),
+    "缺少 container-type / overflow-x 或窄容器查询"
+  );
+  check(
+    "顶部模块栏：保留隐藏提示与实验性角标",
+    /SPR_modulesHiddenNote/.test(clientText) &&
+      /entry\.experimental === true \? h\("span", \{ className: "SPR_expTag" \}, T\("实验性"\)\) : null/.test(clientText)
+  );
 }
 
 console.log("");
@@ -873,6 +1002,103 @@ function checkFramePickContracts(text, label) {
  * 修法是 `mergeDrafts`（只有「草稿 === 上一次宿主值」的字段才跟着宿主走），
  * 换项目 / 点「重置为默认」才整份替换。这里钉住四个模块的 load 都真的走它。
  */
+/**
+ * 图片生成工作台的 UI 打磨契约（模块②）。
+ *
+ * 自适应画廊、透明棋盘格、原比例预览、悬浮/键盘/触摸快捷操作、选中高亮、
+ * 原位失败重试、提示词增强/字数/保存状态/折叠高级参数都必须在源码与构建束里；
+ * 主生成按钮保留禁用条件与计费提示，不改变保存 → 生成的调用链。
+ */
+function checkImageWorkbenchContracts(text, label) {
+  check(
+    `${label}：图片结果区是自适应画廊`,
+    /\.SPR_imgGallery\{[^}]*grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,230px\),1fr\)\)/.test(text)
+  );
+  check(
+    `${label}：图片预览与原比例缩略图共用透明棋盘格`,
+    /\.SPR_imgPreview\{[^}]*linear-gradient\(45deg,rgba\(128,128,128,\.2\) 25%,transparent 25%/.test(text) &&
+      /\.SPR_imgZoomImg\{[^}]*linear-gradient\(45deg,rgba\(128,128,128,\.2\) 25%,transparent 25%/.test(text) &&
+      /\.SPR_imgThumb\{[^}]*max-height:340px[^}]*object-fit:contain/.test(text)
+  );
+  check(
+    `${label}：快捷放大下载在悬浮与键盘聚焦时出现、触摸设备常显`,
+    /\.SPR_imgQuick\{[^}]*opacity:0/.test(text) &&
+      /\.SPR_imgCard:hover \.SPR_imgQuick,\.SPR_imgCard:focus-within \.SPR_imgQuick\{opacity:1;pointer-events:auto\}/.test(text) &&
+      /@media \(hover:none\)\{\.SPR_imgQuick\{opacity:1;pointer-events:auto\}\}/.test(text)
+  );
+  check(
+    `${label}：选中结果有高亮样式与状态标记`,
+    /\.SPR_imgCard\[data-selected=true\]\{[^}]*border-color:var\(--dsw-alias-state-business-primary\)/.test(text) &&
+      text.includes('"data-selected": selected ? "true" : undefined') &&
+      text.includes('"aria-pressed": selected ? "true" : "false"')
+  );
+  check(
+    `${label}：原位失败态与显式重试按钮`,
+    /\.SPR_imgFail\{[^}]*position:absolute;inset:0/.test(text) &&
+      text.includes('"data-testid": `image-fail-${index}`') &&
+      text.includes('"data-testid": `image-retry-${index}`') &&
+      text.includes('failed && !overlay')
+  );
+  check(
+    `${label}：重试/重新生成共用函数且只按 index 提交单张`,
+    text.includes("const regenerateItem = (item, index, disabled) =>") &&
+      /run\(\(\) => api\.runImageJob\(\{ jobId: job\.id, index \}\), T\("已重新生成"\), \{/.test(text) &&
+      text.includes("onClick: () => regenerateItem(item, index, regenerateDisabled)") &&
+      !text.includes("count: index + 1") &&
+      !/useEffect\([^)]*runImageJob/.test(text)
+  );
+  check(
+    `${label}：旧宿主缺少单张重试能力标记时不发送并提示重启`,
+    text.includes("if (job.supportsRunImageIndex !== true)") &&
+      text.includes("宿主半区版本过旧（不支持单张重新生成）。请重启 DSH Desktop 后重试。") &&
+      text.includes('"data-testid": "image-index-unsupported"')
+  );
+  check(
+    `${label}：重试/重新生成 busy 时禁用且失败卡不重复按钮`,
+    text.includes("const regenerateDisabled = overlay || tasks.active;") &&
+      text.includes("disabled: regenerateDisabled") &&
+      text.includes('item.source === "generated" && !failed') &&
+      text.includes('"data-testid": `image-regenerate-${index}`')
+  );
+  check(
+    `${label}：大图预览支持原比例、下载与 Esc/方向键`,
+    text.includes("function ImageLightbox") &&
+      text.includes('"data-testid": "image-zoom-mask"') &&
+      text.includes('"data-testid": "image-zoom-download"') &&
+      /event\.key === "Escape"/.test(text) &&
+      /event\.key === "ArrowLeft"/.test(text) &&
+      /event\.key === "ArrowRight"/.test(text)
+  );
+  check(
+    `${label}：提示词区有字数与保存状态且不自动改写提示词`,
+    text.includes('"data-testid": "image-prompt-count"') &&
+      text.includes('"data-testid": "image-save-state"') &&
+      text.includes('setSaveState("saving")') &&
+      text.includes("setPromptDraft(event.target.value)") &&
+      !text.includes("image-enhance-prompt") &&
+      !text.includes("setPromptDraft(body + boost)") &&
+      !text.includes("增强提示词")
+  );
+  check(
+    `${label}：高级参数默认折叠`,
+    text.includes('{ className: "SPR_adv", "data-testid": "image-advanced" }') &&
+      /h\(\s*"details",\s*\{\s*className: "SPR_adv", "data-testid": "image-advanced" \}/.test(text) &&
+      !/\{ className: "SPR_adv", "data-testid": "image-advanced", open:/.test(text)
+  );
+  check(
+    `${label}：主生成按钮强调但保留禁用与计费保护`,
+    /\.SPR_genBar \[data-testid="image-generate"\]\{[^}]*font-size:14px;font-weight:600/.test(text) &&
+      text.includes('"data-testid": "image-generate"') &&
+      text.includes('disabled: promptDraft.trim() === "" || tasks.has(K_IMG_JOB)') &&
+      text.includes('T("按当前生图后端的账号价格计费，实际以平台账单为准")')
+  );
+  check(
+    `${label}：图片生成保留原有保存后再提交时序`,
+    /await enqueueImageSave\(\{ prompt: promptDraft, suffix: suffixDraft, settings: settingsDraft \}\);/.test(text) &&
+      /return api\.runImageJob\(\{ jobId: job\.id \}\)/.test(text)
+  );
+}
+
 function checkDraftContracts(text, label) {
   check(
     `${label}：草稿合并只更新用户没动过的字段`,

@@ -969,7 +969,10 @@ try {
    * 不该再点外层容器的 `onClick`。
    */
   const menuProjectSelect = (root, name) => {
-    const row = byClass(root, "SPR_mapEdMenuItem").find((node) => textOf(node) === name);
+    const row = byClass(root, "SPR_mapEdMenuItem").find((node) => {
+      const nameNode = collect(node, (entry) => entry.props?.className === "SPR_projName")[0];
+      return nameNode !== undefined && textOf(nameNode) === name;
+    });
     return row === undefined
       ? undefined
       : collect(row, (node) => typeof node.props?.className === "string" && node.props.className.split(" ").includes("SPR_projRowMain"))[0];
@@ -2231,7 +2234,7 @@ try {
   );
   check(
     "「一格」与「格内小块」两层网格错开半拍（一隐一现交替，不是两条线一起闪）",
-    /\.SPR_mapEdGuideGrid\{color:rgba\(255,255,255,\.62\)\}/.test(clientSource) && /\.SPR_mapEdGuideSubGrid\{color:rgba\(255,215,154,\.85\);animation-delay:1\.8s\}/.test(clientSource)
+    /\.SPR_mapEdGuideGrid\{color:rgba\(255,255,255,\.62\)\}/.test(clientSource) && /\.SPR_mapEdGuideSubGrid\{color:rgba\(127,178,255,\.9\);animation-delay:1\.8s\}/.test(clientSource)
   );
   check(
     "反向验证：把 infinite 去掉这条判不过（正则不是恒真）",
@@ -2278,7 +2281,20 @@ try {
     "悬停红框按**未取模**坐标定位（环绕时同一格有多份，取模后会跳一整张地图）",
     /const rawC = Math\.floor\(hover\.x \/ layout\.stepX\)/.test(mapCode) && /const rawR = Math\.floor\(hover\.y \/ layout\.stepY\)/.test(mapCode)
   );
-  check("选中的笔刷是红框（outline 2px 红，AsLib 同款）", /\.SPR_mapEdTile\[data-on="true"\]\{outline:2px solid #e23b2b/.test(clientSource));
+  check("选中的笔刷是主题色描边（outline 2px 主题蓝）", /\.SPR_mapEdTile\[data-on="true"\]\{outline:2px solid var\(--map-accent\)/.test(clientSource));
+  check("统一冷灰深色工作区：主题变量已经定义且不再有暖色金黄渐变工具 / 红框",
+    clientSource.includes(".SPR_moduleBody[data-module=\"map\"],.SPR_moduleBody[data-module=\"iso\"]{") &&
+      clientSource.includes("--map-accent:#5b9dff") &&
+      !clientSource.includes("linear-gradient(#e6bd7d") &&
+      !clientSource.includes("linear-gradient(#fbe3ad") &&
+      !clientSource.includes("outline:2px solid #e23b2b") &&
+      !clientSource.includes("border:1px solid #6b4a22") &&
+      !clientSource.includes('fillStyle = "#e23b2b"'));
+  check("工具按钮是扁平按钮 + 主题色高亮", /\.SPR_mapEdTool\{[^}]*background:rgba\(255,255,255,\.04\)[^}]*border:1px solid var\(--map-line\)/.test(clientSource) && /\.SPR_mapEdTool\[data-on="true"\]\{[^}]*background:var\(--map-accent-soft\)[^}]*border-color:var\(--map-accent\)/.test(clientSource));
+  check("工具图标改为线性描边（fill:none + stroke:currentColor）", /function MapToolIcon[\s\S]{0,900}?fill: "none"[\s\S]{0,200}?stroke: "currentColor"[\s\S]{0,120}?strokeWidth: 1\.8/.test(mapSource));
+  check("焦点高可见：工作区内的可交互控件统一主题色 focus-visible 轮廓", /\.SPR_moduleBody\[data-module="map"\] :focus-visible,\.SPR_moduleBody\[data-module="iso"\] :focus-visible\{outline:2px solid var\(--map-accent\);outline-offset:2px\}/.test(clientSource));
+  check("画布悬停框改用主题色（不再是红框）", /ctx\.fillStyle = "#5b9dff"/.test(mapSource) && !/ctx\.fillStyle = "#e23b2b"/.test(mapSource));
+  check("弹出菜单 / 面板圆角 + 轻阴影 + 低对比分隔线", /\.SPR_mapEdMenu\{[^}]*border-radius:12px[^}]*box-shadow:0 12px 32px rgba\(0,0,0,\.45\)/.test(clientSource) && /\.SPR_mapEdCard\{[^}]*border-radius:12px[^}]*border:1px solid var\(--map-line-strong\)/.test(clientSource) && /\.SPR_mapEdSide\{[^}]*border-right:1px solid var\(--map-line\)/.test(clientSource));
   check("画布用 image-rendering:pixelated / touch-action:none（像素画不糊、触摸不滚动）", /\.SPR_mapEdCanvas\{[^}]*image-rendering:pixelated[^}]*touch-action:none/.test(clientSource));
   /**
    * ⚠️ 一次拖拽 = **一步**撤销。客户端必须把 `stroke` 一路带上（拖拽期间分多批提交），
@@ -2480,7 +2496,7 @@ try {
     {
       /** ⚠️ `fillRects` 是累积的（每次重画只是往里继续 push），所以必须按「这次之前」切片。 */
       const redFrameSince = (from) => {
-        const rects = fillRects.slice(from).filter((item) => item.fillStyle === "#e23b2b").slice(-4);
+        const rects = fillRects.slice(from).filter((item) => item.fillStyle === "#5b9dff").slice(-4);
         if (rects.length < 4) return null;
         return {
           left: Math.min(...rects.map((item) => item.x)),
@@ -2917,7 +2933,7 @@ try {
     check("画布画了两个圆圈，圆心与半径逐项等于宿主给的那份", arcs.length === 2 && arcs.every((arc, index) => arc.x === hostMarkers[index].x && arc.y === hostMarkers[index].y && arc.radius === hostMarkers[index].radius), JSON.stringify(arcs));
     check("圆圈里的数字是宿主给的编号（界面不自己数）", texts.map((entry) => entry.text).join(",") === hostMarkers.map((marker) => String(marker.n)).join(","), JSON.stringify(texts.map((entry) => entry.text)));
     check("数字的字号来自计划（字体串里带那个字号）", texts.every((entry, index) => entry.font.includes(` ${hostMarkers[index].font}px`) && entry.font.startsWith("700 ")), JSON.stringify(texts.map((entry) => entry.font)));
-    check("圆圈有描边（不是一坨纯色）", arcs.every((arc) => arc.stroked === true && arc.strokeStyle === "#f0c040"), JSON.stringify(arcs.map((arc) => [arc.stroked, arc.strokeStyle])));
+    check("圆圈有描边（不是一坨纯色）", arcs.every((arc) => arc.stroked === true && arc.strokeStyle === "#cbd5e1"), JSON.stringify(arcs.map((arc) => [arc.stroked, arc.strokeStyle])));
     check("标记画在地块**之后**（压在地图上，不会被后画的块盖住）", callOrder.lastIndexOf("drawImage") < callOrder.indexOf("arc"), `最后一个 drawImage @${callOrder.lastIndexOf("drawImage")}，第一个 arc @${callOrder.indexOf("arc")}`);
 
     // ── 标记工具：点空格放下、右键删掉、点已有的是选中 ────────────────────
@@ -3572,7 +3588,7 @@ try {
      */
     {
       const redFrameSince = (from) => {
-        const rects = fillRects.slice(from).filter((item) => item.fillStyle === "#e23b2b").slice(-4);
+        const rects = fillRects.slice(from).filter((item) => item.fillStyle === "#5b9dff").slice(-4);
         if (rects.length < 4) return null;
         return {
           left: Math.min(...rects.map((item) => item.x)),
