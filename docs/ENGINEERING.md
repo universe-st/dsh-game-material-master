@@ -583,6 +583,22 @@ dsh --profile gmmweb --port 19388     # 打印 http://127.0.0.1:19388/?token=…
 自检：`verify-feedback.mjs` 直接用产物里的 `mergeDrafts` 跑「连续 5 次轮询后仍是用户输入的内容」，
 `verify-client.mjs` 逐模块钉住「不再出现 `setPromptDraft(next.prompt ?? "")` 这种无条件覆盖」。
 
+### 切换任务与慢轮询
+
+用户从 A 切到 B 时，A 的请求可能最后返回。旧定时器也可能在 B 已发出请求、界面还显示 A 的间隙触发。
+因此需要分别检查发起刷新时的目标和响应回来时的选择，旧响应里的报错也要丢弃。后台轮询应等上一轮结束再继续，
+否则当读取耗时超过定时器周期，每次新请求都会使上一次请求失效。
+
+音效保存期间仍可继续输入。用提交时的草稿作为合并基准，逐字段接收宿主返回值。
+React 可能延后执行状态更新函数，合并前先捕获旧值，避免更新函数读到已经换过的 `ref.current`。
+
+构建后用以下本地脚本检查这些交互。
+
+- `node scripts/verify-job-switch.mjs` 覆盖图片、序列帧和骨骼任务。
+- `node scripts/verify-project-switch.mjs` 覆盖八方向和两种地图项目。
+- `node scripts/verify-music-client.mjs` 和 `node scripts/verify-sfx-client.mjs` 覆盖音乐、音效的新建、切换和轮询。
+- `node scripts/verify-feedback.mjs` 和 `node scripts/verify-map-client.mjs` 检查侧栏及地图菜单。项目选择和复制 ID 使用同级原生按钮，键盘应能分别聚焦。
+
 ### 抽帧与合成
 
 `ffmpeg` 用 `fps = 帧数 / 视频时长` 按时长平均取样。抽帧抽到的是**工作尺寸**
@@ -2547,7 +2563,7 @@ running 落在下一次 `getProject` 里**：
   版权通道/scoreId、老任务迁移、深链接）。纯本地、零计费。
 - `verify-music-gateway.mjs`：走真实网关，52 项（wire schema 逐键不丢、工具面、深链接、
   隐藏模块、谱曲字段与依赖状态）。
-- `verify-music-client.mjs`：真渲染 + 假 sessions，65 项（创建卡、歌曲/编辑/版本/导出、
+- `verify-music-client.mjs` 使用模拟 sessions 检查组件（创建卡、歌曲/编辑/版本/导出、
   谱曲创建卡 / 谱曲卡 / 提示词 / 深链接、新对话不挂靠项目、功能管理）。
 
 ### 谱曲模式（本地 MIDI）
@@ -2653,13 +2669,12 @@ X-Api-Request-Id: <uuid>
   以及「只重试握手前网络错误」的判据。
 - `verify-sfx-gateway.mjs`（39 项）：wire schema 逐键不丢、工具面归类、深链接、隐藏模块、
   配置字段、intake / status / review / approve / upload。
-- `verify-sfx-client.mjs`（29 项）：模块注册、设置页字段、远程方法清单、草稿合并、真渲染
+- `verify-sfx-client.mjs` 检查模块注册、设置页字段、远程方法清单、草稿合并和组件渲染
   （新建卡 / 任务卡 / 参考 / takes / 生成 / 遮罩）。
 
 ## 许可
 
 [MIT](LICENSE)
-
 
 
 

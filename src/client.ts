@@ -137,7 +137,6 @@
       "重命名": "Rename",
       "删除项目": "Delete project",
       "复制 ID": "Copy ID",
-      "复制项目 ID": "Copy project ID",
       "复制项目 ID：{n0}": "Copy project ID: {n0}",
       "已复制": "Copied",
       "复制失败": "Copy failed",
@@ -651,6 +650,8 @@
       "填了它就能判断「部件数是不是多出来了」——多出来的多半是重复件": "With this filled in, it can tell whether the part count is too high — extras are usually duplicates",
       "IK 约束（{n0}）": "IK constraints ({n0})",
       "{n0} 条": "{n0}",
+      "{n0} 条音效": "{n0} takes",
+      "最近 {n0}s": "Latest {n0}s",
       "无": "None",
       "把一条骨骼链约束到一个**可拖的目标点**：在下面的预览里拖那个青色菱形，手就跟着走。": "Constrain a bone chain to a **draggable target point**: drag the cyan diamond in the preview below and the hand follows.",
       "链长 1 = 末端骨 + 它的父级（两骨余弦定理）；权重小于 1 是软 IK。": "Chain length 1 = the end bone plus its parent (two-bone law of cosines); a weight below 1 gives soft IK.",
@@ -3782,16 +3783,21 @@
 .SPR_body{display:flex;flex:1;min-height:0}
 .SPR_side{width:220px;flex:none;border-right:1px solid var(--dsw-alias-border-l2);padding:12px;overflow:auto;display:flex;flex-direction:column;gap:8px}
 .SPR_sideTitle{font-size:12px;color:var(--dsw-alias-label-tertiary);padding:0 2px}
-.SPR_projItem{display:flex;flex-direction:column;gap:2px;text-align:left;width:100%;font:inherit;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:8px;padding:7px 9px;color:var(--dsw-alias-label-primary)}
+.SPR_projItem{width:100%;background:transparent;border:1px solid transparent;border-radius:8px;color:var(--dsw-alias-label-primary)}
 .SPR_projItem:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .SPR_projItem[data-active=true]{background:var(--dsw-alias-bg-layer-3);border-color:var(--dsw-alias-border-l1)}
+.SPR_projRow{display:flex;align-items:flex-start;gap:4px;min-width:0}
+.SPR_projRowMain{display:flex;flex-direction:column;align-items:stretch;gap:2px;flex:1;min-width:0;font:inherit;text-align:left;cursor:pointer;background:transparent;border:0;border-radius:8px;color:inherit;padding:7px 4px 7px 9px}
+.SPR_projRowMain:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#8ab4f8);outline-offset:-2px}
 .SPR_copyId{display:inline-flex;align-items:center;justify-content:center;gap:4px;font:inherit;font-size:11px;line-height:1;white-space:nowrap;cursor:pointer;padding:4px 7px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary)}
 .SPR_copyId:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.SPR_copyId:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#8ab4f8);outline-offset:2px}
 .SPR_copyId[data-copied=true]{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary)}
 .SPR_copyId[data-failed=true]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
 .SPR_copyIdInline{padding:0 3px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:16px}
 .SPR_copyIdInline:hover{background:transparent;color:var(--dsw-alias-label-primary)}
-.SPR_projNameRow{display:flex;align-items:center;gap:6px;min-width:0}
+.SPR_copyIdInline.SPR_projRowCopy{flex:none;align-self:flex-start;padding:3px 4px;margin:3px 3px 0 0}
+.SPR_projNameRow{display:flex;align-items:center;gap:6px;min-width:0;width:100%}
 .SPR_projNameRow>.SPR_projName{flex:1;min-width:0}
 .SPR_mapEdTop .SPR_copyId,.SPR_isoTop .SPR_copyId{color:#f7f3ec;border-color:#232323;background:linear-gradient(#5d5d5d,#4b4b4b)}
 .SPR_mapEdTop .SPR_copyId:hover,.SPR_isoTop .SPR_copyId:hover{background:linear-gradient(#6a6a6a,#555);color:#fff}
@@ -3799,8 +3805,11 @@
 .SPR_mapEdMenu .SPR_copyIdInline,.SPR_isoMenu .SPR_copyIdInline{color:#c9c4bb}
 .SPR_mapEdMenu .SPR_copyIdInline:hover,.SPR_isoMenu .SPR_copyIdInline:hover{color:#fff}
 .SPR_mapEdMenu .SPR_projNameRow,.SPR_isoMenu .SPR_projNameRow{width:100%}
-.SPR_projName{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.SPR_projMeta{font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.SPR_mapEdMenuItem.SPR_projRow,.SPR_isoMenuItem.SPR_projRow{align-items:center;padding:0;overflow:visible}
+.SPR_mapEdMenuItem.SPR_projRow>.SPR_projRowMain,.SPR_isoMenuItem.SPR_projRow>.SPR_projRowMain{padding:6px 0 6px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.SPR_mapEdMenuItem.SPR_projRow>.SPR_projRowCopy,.SPR_isoMenuItem.SPR_projRow>.SPR_projRowCopy{align-self:center;padding:2px 4px;margin:0 6px 0 0}
+.SPR_projName{display:block;min-width:0;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.SPR_projMeta{min-width:0;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .SPR_main{flex:1;min-width:0;overflow:auto;padding:16px 18px 40px}
 .SPR_steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
 .SPR_step{font:inherit;font-size:12px;cursor:pointer;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:999px;padding:5px 12px;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:6px}
@@ -5275,6 +5284,17 @@
        * （真机反馈：「我替换的时候它一秒钟又换回来」）。判定规则见 `mergeDrafts`。
        */
       const loadedPrompts = React.useRef({ projectId: null, images: {}, video: "" });
+      /**
+       * 项目加载守卫：当前选中的项目 id、最近一次发起的加载序号、
+       * 以及显式「重置为默认」那次加载的序号。
+       *
+       * 轮询、旧操作结束后的刷新和用户切换项目都会发 `getProject`，响应回来的
+       * 顺序不保证与发出的一致。只按序号丢弃迟到响应还不够：切到 B 之后，旧项目
+       * 的轮询回调仍可能带着 A 的 id 再发一次请求（新序号）把 B 顶掉。所以先校验
+       * `id === 当前选中项目`，再用序号收口同项目的并发读。
+       */
+      const loadGuard = React.useRef({ seq: 0, projectId: null as string | null, resetSeq: 0, resetProjectId: null as string | null });
+      loadGuard.current.projectId = projectId;
       const visibleModules = visibleModulesOf(hidden);
       /**
        * 真正渲染的模块：当前选中项被隐藏（或压根不存在）时落到第一个可见模块。
@@ -5320,25 +5340,49 @@
       const loadProject = React.useCallback(
         async (id, options: any = {}) => {
           if (api === undefined || id === null) return;
+          const guard = loadGuard.current;
+          if (guard.projectId !== id) return;
+          const wantsReset = options.resetDrafts === true;
+          // 显式重置还没回来时，同项目的轮询 / 后台刷新不要自增序号把它顶掉。
+          if (!wantsReset && guard.resetSeq !== 0 && guard.resetProjectId === id) return;
+          const seq = ++guard.seq;
+          if (wantsReset) {
+            guard.resetSeq = seq;
+            guard.resetProjectId = id;
+          }
           try {
             const next = await api.getProject(id);
+            /* 迟到的响应（旧项目 / 被更新的请求取代）一律丢弃：不碰草稿、不覆盖视图。 */
+            if (seq !== guard.seq || guard.projectId !== id) return;
             const previous = loadedPrompts.current;
             // 换项目、或用户明确点了「重置为默认」：草稿整份换成宿主的。
             const force = options.resetDrafts === true || previous.projectId !== id;
             const images = { ...(next.prompts?.images ?? {}) };
             const video = next.prompts?.video ?? "";
-            loadedPrompts.current = { projectId: id, images, video };
+            const settings = { ...(next.settings ?? {}) };
+            loadedPrompts.current = { projectId: id, images, video, settings };
             setProject(next);
             setPromptDraft((current) => mergeDrafts(current, previous.images, images, force));
             setVideoPromptDraft((current) => mergeDrafts(current, previous.video, video, force));
-            setSettingsDraft({ ...(next.settings ?? {}) });
+            setSettingsDraft((current) => mergeDrafts(current, previous.settings, settings, force));
             setPromptOpen((current) => {
               const keys = Object.keys(current);
               if (keys.length > 0) return current;
               return {};
             });
           } catch (error) {
+            if (seq !== guard.seq || guard.projectId !== id) return;
+            // 切到 B 失败时界面实际还停在旧项目 A：把选中状态退回 A，A 的轮询才能继续刷新。
+            if (guard.projectId === id) {
+              const fallback = loadedPrompts.current.projectId;
+              if (fallback !== null && fallback !== undefined && fallback !== id) setProjectId(fallback);
+            }
             setNotice({ kind: "error", text: msg(error) });
+          } finally {
+            if (wantsReset && guard.resetSeq === seq) {
+              guard.resetSeq = 0;
+              guard.resetProjectId = null;
+            }
           }
         },
         [api]
@@ -5371,8 +5415,15 @@
       // 有任务在跑时轮询；跑完自动停。
       React.useEffect(() => {
         if (!polling || projectId === null) return undefined;
+        // 同一个项目的读盘慢于轮询周期时，不让下一次定时器自增序号把上一次还在飞的请求顶掉
+        // （否则每次都快照失效，永远拿不到结果）。上一次落地后再发下一次。
+        let pending = false;
         const timer = setInterval(() => {
-          void loadProject(projectId);
+          if (pending) return;
+          pending = true;
+          void loadProject(projectId).finally(() => {
+            pending = false;
+          });
         }, 2500);
         return () => clearInterval(timer);
       }, [polling, projectId, loadProject]);
@@ -5380,8 +5431,13 @@
       // 视频阶段即便宿主侧在轮询，界面也要定期刷新任务状态。
       React.useEffect(() => {
         if (stage !== "videos" || projectId === null) return undefined;
+        let pending = false;
         const timer = setInterval(() => {
-          void loadProject(projectId);
+          if (pending) return;
+          pending = true;
+          void loadProject(projectId).finally(() => {
+            pending = false;
+          });
         }, 5000);
         return () => clearInterval(timer);
       }, [stage, projectId, loadProject]);
@@ -5608,23 +5664,15 @@
               ? h("p", { className: "SPR_hint" }, T("还没有项目，点右上角「新建项目」开始。"))
               : projects.map((summary) =>
                   h(
-                    "button",
+                    ProjRow,
                     {
                       key: summary.id,
-                      type: "button",
-                      className: "SPR_projItem",
-                      "data-active": summary.id === projectId ? "true" : "false",
-                      onClick: () => setProjectId(summary.id)
-                    },
-                    h("span", { className: "SPR_projNameRow" },
-                      h("span", { className: "SPR_projName" }, summary.name),
-                      h(CopyIdButton, { id: summary.id, inline: true })
-                    ),
-                    h(
-                      "span",
-                      { className: "SPR_projMeta" },
-                      T("图 {n0}/8 · 视频 {n1}/8 · 帧 {n2}/8{n3}", { n0: summary.imageReady, n1: summary.videoReady, n2: summary.framesReady, n3: summary.sheetReady ? T(" · 整图✓") : "" })
-                    )
+                      id: summary.id,
+                      name: summary.name,
+                      active: summary.id === projectId,
+                      onSelect: setProjectId,
+                      meta: T("图 {n0}/8 · 视频 {n1}/8 · 帧 {n2}/8{n3}", { n0: summary.imageReady, n1: summary.videoReady, n2: summary.framesReady, n3: summary.sheetReady ? T(" · 整图✓") : "" })
+                    }
                   )
                 )
           ),
@@ -8098,7 +8146,8 @@
      * 「复制项目 ID」按钮。
      *
      * 所有模块的项目 / 任务共用它：把当前 id 一键复制给 agent，省得用户从日志或
-     * 回复里翻 ID。`inline` 用在侧栏项目行里（span，避免 button 套 button）。
+     * 回复里翻 ID。`inline` 只控制成紧凑图标样式；它始终是原生 button，
+     * 和行里的选择按钮互为同级，不能塞进另一个 button 里。
      */
     function CopyIdButton({ id, inline = false, className = "" }) {
       const [state, setState] = React.useState("idle");
@@ -8119,27 +8168,56 @@
         }, 1600);
       };
       const label = state === "ok" ? T("已复制") : state === "failed" ? T("复制失败") : inline ? "⧉" : T("复制 ID");
-      const tag = inline ? "span" : "button";
+      const labelText = T("复制项目 ID：{n0}", { n0: text });
       return h(
-        tag,
+        "button",
         {
-          ...(inline ? { role: "button", tabIndex: 0 } : { type: "button" }),
+          type: "button",
           className: `SPR_copyId${inline ? " SPR_copyIdInline" : ""}${className === "" ? "" : ` ${className}`}`,
           "data-copied": state === "ok" ? "true" : undefined,
           "data-failed": state === "failed" ? "true" : undefined,
-          title: T("复制项目 ID：{n0}", { n0: text }),
-          "aria-label": T("复制项目 ID"),
-          onClick: copy,
-          onKeyDown: inline
-            ? (event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  void copy(event);
-                }
-              }
-            : undefined
+          title: labelText,
+          "aria-label": labelText,
+          onClick: copy
         },
         label
+      );
+    }
+
+    /**
+     * 项目 / 任务侧栏行（也用于地图两张切换菜单）。
+     *
+     * 外层是不可聚焦的容器，里面并排放两个原生按钮：
+     * 左边是选择按钮（整行主区域，长名字省略但 title 给完整名称），
+     * 右边是独立的复制 ID 按钮。这样 Tab 能分别停在两个操作上，
+     * 回车 / 空格按浏览器原生行为触发，不会出现 button 套 button。
+     */
+    function ProjRow({ id, name, meta = null, active = false, onSelect, className = "SPR_projItem" }) {
+      const fullName = name === null || name === undefined ? "" : String(name);
+      return h(
+        "div",
+        {
+          className: `SPR_projRow ${className}`,
+          "data-active": active ? "true" : "false",
+          "data-on": active ? "true" : undefined
+        },
+        h(
+          "button",
+          {
+            type: "button",
+            className: "SPR_projRowMain",
+            "aria-current": active ? "true" : undefined,
+            title: fullName,
+            onClick: () => onSelect(id)
+          },
+          h(
+            "span",
+            { className: "SPR_projNameRow" },
+            h("span", { className: "SPR_projName", title: fullName }, name)
+          ),
+          meta === null || meta === undefined ? null : h("span", { className: "SPR_projMeta" }, meta)
+        ),
+        h(CopyIdButton, { id, inline: true, className: "SPR_projRowCopy" })
       );
     }
 
@@ -8151,19 +8229,15 @@
         items.length === 0 ? h("p", { className: "SPR_hint" }, T("还没有内容，点右上角新建一个。")) : null,
         items.map((item) =>
           h(
-            "button",
+            ProjRow,
             {
               key: item.id,
-              type: "button",
-              className: "SPR_projItem",
-              "data-active": item.id === activeId ? "true" : "false",
-              onClick: () => onSelect(item.id)
-            },
-            h("span", { className: "SPR_projNameRow" },
-              h("span", { className: "SPR_projName" }, item.name),
-              h(CopyIdButton, { id: item.id, inline: true })
-            ),
-            h("span", { className: "SPR_projMeta" }, renderMeta(item))
+              id: item.id,
+              name: item.name,
+              meta: renderMeta(item),
+              active: item.id === activeId,
+              onSelect
+            }
           )
         ),
         items.length === 0 ? h(Btn, { onClick: onCreate, primary: true }, T("新建")) : null
@@ -8840,10 +8914,26 @@
        * `keep` = 保留画布上的选择（图层 / 面板 / 缩放）：验收打勾、导出回读这类
        * 「只是刷新一下状态」的调用不该把用户正在画的层顶掉。
        */
-      const loadSeq = React.useRef(0);
+      /**
+       * 项目加载守卫：当前选中的项目 id 与请求序号。
+       *
+       * 无 `keep` 的调用 = 切换项目（更新选中 id）；带 `keep=true` 或
+       * `reload=true` 的调用 = 刷新当前项目视图。刷新必须命中当前选中项目，
+       * 否则切到 B 的读盘还在飞时，旧项目 A 的 busy 轮询会自增序号把 B 的响应
+       * 丢掉；旧操作结束后的回读也不能把界面切回 A。
+       */
+      const loadGuard = React.useRef({ seq: 0, projectId: null as string | null });
       const loadProject = React.useCallback(
-        async (id, keep) => {
+        async (id, keep, reload = false) => {
           if (api === undefined || id === null || id === undefined || id === "") return;
+          const guard = loadGuard.current;
+          const isReload = keep === true || reload === true;
+          const previousId = guard.projectId;
+          if (isReload) {
+            if (guard.projectId !== id) return undefined;
+          } else {
+            guard.projectId = id;
+          }
           /**
            * ⚠️ 并发读盘要**按最后一次发起的请求收口**（丢弃迟到的旧响应）。
            *
@@ -8852,10 +8942,10 @@
            * 迟到的旧响应会把新状态顶回去。真机上的表现是「导出完了、文件也在盘上，
            * 但导出卡片一直写着『还没有导出过』」，而且重新点一次才好 —— 查起来像随机。
            */
-          const seq = ++loadSeq.current;
+          const seq = ++guard.seq;
           try {
             const next = await api.getMapProject({ projectId: id, lang: activeLang() });
-            if (seq !== loadSeq.current) return;
+            if (seq !== guard.seq || guard.projectId !== id) return undefined;
             if (keep !== true) {
               clearPlan();
               setLayerIndex(0);
@@ -8869,12 +8959,19 @@
             // 返回值给深链接用：`dialog=add` 要拿刚回来的这份视图的 `assetBase` / `grid`。
             return next;
           } catch (error) {
+            if (seq !== guard.seq || guard.projectId !== id) return undefined;
+            // 切到 B 失败时界面仍停在旧项目 A：把选中状态退回 A，A 的轮询才能继续刷新。
+            if (!isReload && previousId !== null && previousId !== undefined && previousId !== id) {
+              guard.projectId = previousId;
+            }
             setNotice({ kind: "error", text: msg(error) });
             return undefined;
           }
         },
         [api, clearPlan]
       );
+      /** 刷新当前项目视图但保留「不改选中」的语义（`keep` 仍控制是否重置画布状态）。 */
+      const reloadProject = (id, keep = false) => loadProject(id, keep, true);
 
       /** Blob → 能交给「新增素材」的那份文件（老环境没有 `File` 时给它挂一个 `name`）。 */
       function fileFromBlob(blob, name) {
@@ -8996,6 +9093,7 @@
         const id = typeof intent.jobId === "string" && intent.jobId !== "" ? intent.jobId : intent.projectId;
         void (async () => {
           const loaded = typeof id === "string" && id !== "" ? await loadProject(id) : undefined;
+          if (loaded === undefined) return;
           if (intent.stage === "assets") setOpenCard("assets");
           else if (intent.stage === "export") setOpenCard("export");
           if (intent.dialog === "add") await openAiAssetDraft(intent, loaded);
@@ -9849,6 +9947,7 @@
       const ensureProject = async () => {
         if (viewId !== null) return viewId;
         const created = await api.createMapProject({ name: T("我的地图"), cols: 32, rows: 32 });
+        loadGuard.current.projectId = created.id;
         setProjects((prev) => [{ id: created.id, name: created.name }, ...prev]);
         await ensureTwoLayers(created.id);
         return created.id;
@@ -9874,7 +9973,7 @@
           } else {
             setNotice({ kind: "info", text: T("已导入 {n0}", { n0: file.name }) });
           }
-          await loadProject(projectId);
+          await reloadProject(projectId, false);
           const result = await api.listMapProjects();
           setProjects(result.projects || []);
           setOpenCard("assets");
@@ -9891,7 +9990,7 @@
         try {
           const projectId = await ensureProject();
           await api.importSampleTileset({ projectId });
-          await loadProject(projectId);
+          await reloadProject(projectId, false);
           const result = await api.listMapProjects();
           setProjects(result.projects || []);
           setOpenCard("assets");
@@ -10024,7 +10123,7 @@
           if (imported !== undefined && Array.isArray(imported.warnings) && imported.warnings.length > 0) {
             setNotice({ kind: "info", text: imported.warnings.join("；") });
           }
-          await loadProject(projectId);
+          await reloadProject(projectId, false);
           const list = await api.listMapProjects();
           setProjects(list.projects || []);
           setOpenCard("assets");
@@ -11085,7 +11184,7 @@
         if (typeof window !== "undefined" && !window.confirm(T("确定删除素材「{n0}」？它切出来的块会一起删掉，无法撤销。", { n0: tileset.name }))) return;
         const result = await withApi(() => api.removeMapTileset({ projectId: view.id, tilesetId: tileset.id }), { notice: T("已删除素材") });
         if (result === undefined) return;
-        await loadProject(view.id);
+        await reloadProject(view.id, false);
       };
 
       /**
@@ -11118,13 +11217,20 @@
         if (view === null || api === undefined) return;
         // eslint-disable-next-line no-alert
         if (typeof window !== "undefined" && !window.confirm(T("确定删除项目「{n0}」？项目目录会被整个移除，无法撤销。", { n0: view.name }))) return;
-        const done = await withApi(() => api.deleteMapProject({ projectId: view.id }), { notice: T("已删除项目") });
+        const deletingId = view.id;
+        const done = await withApi(() => api.deleteMapProject({ projectId: deletingId }), { notice: T("已删除项目") });
         if (done === undefined) return;
+        // 删除期间发起的旧项目读盘必须失效，不能把已删项目读回来。
+        if (loadGuard.current.projectId === deletingId) loadGuard.current.seq++;
         const result = await api.listMapProjects();
         const rest = result.projects || [];
         setProjects(rest);
+        // 用户在删除期间已经切去别的项目：只刷新列表，不要抢回选中。
+        if (loadGuard.current.projectId !== deletingId) return;
         if (rest.length > 0) await loadProject(rest[0].id);
         else {
+          loadGuard.current.projectId = null;
+          loadGuard.current.seq++;
           clearPlan();
           setView(null);
         }
@@ -11361,8 +11467,13 @@
       const projectBusy = view !== null && view.busy === true;
       React.useEffect(() => {
         if (projectBusy !== true || viewId === null || api === undefined) return undefined;
+        let pending = false;
         const timer = setInterval(() => {
-          void loadProject(viewId, true);
+          if (pending) return;
+          pending = true;
+          void loadProject(viewId, true).finally(() => {
+            pending = false;
+          });
         }, 1500);
         return () => clearInterval(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -11578,21 +11689,18 @@
         h("div", { className: "SPR_mapEdMenuLabel" }, T("切换项目")),
         projects.map((entry) =>
           h(
-            "button",
+            ProjRow,
             {
               key: entry.id,
-              type: "button",
+              id: entry.id,
+              name: entry.name,
+              active: entry.id === view.id,
               className: "SPR_mapEdMenuItem",
-              "data-on": entry.id === view.id ? "true" : undefined,
-              onClick: () => {
+              onSelect: (id) => {
                 setMenuOpen(false);
-                void loadProject(entry.id);
+                void loadProject(id);
               }
-            },
-            h("span", { className: "SPR_projNameRow" },
-              h("span", { className: "SPR_projName" }, entry.name),
-              h(CopyIdButton, { id: entry.id, inline: true })
-            )
+            }
           )
         )
       );
@@ -12579,6 +12687,21 @@
       const seq = React.useRef(0);
       const intentRef = React.useRef(intent);
       intentRef.current = intent;
+      // 当前正在查看的任务 + 选择代号。切换任务 / 新建 / 删除时递增代号，
+      // 旧任务的轮询结果回来时一律丢弃，避免夺回选择。
+      const viewRef = React.useRef({ jobId: null, version: 0 });
+      // 最近一次成功加载并展示的任务。切换失败时用它恢复可刷新 / 可轮询的视图。
+      const lastLoadedJobIdRef = React.useRef(null);
+      const enterView = (id) => {
+        if (viewRef.current.jobId === id) return;
+        viewRef.current = { jobId: id, version: viewRef.current.version + 1 };
+      };
+      const leaveView = () => {
+        seq.current++;
+        viewRef.current = { jobId: null, version: viewRef.current.version + 1 };
+        lastLoadedJobIdRef.current = null;
+      };
+      const viewIs = (jobId, version) => viewRef.current.jobId === jobId && viewRef.current.version === version;
 
       const loadConfig = React.useCallback(async () => {
         if (api === undefined) return;
@@ -12606,11 +12729,43 @@
         async (id) => {
           if (api === undefined || typeof id !== "string" || id === "") return undefined;
           const ticket = ++seq.current;
+          enterView(id);
+          const version = viewRef.current.version;
           try {
             const next = await api.getMusicJob({ jobId: id });
             if (ticket !== seq.current) return undefined;
+            if (!viewIs(id, version)) return undefined;
+            lastLoadedJobIdRef.current = id;
             setJob(next);
             setJobId(id);
+            // 左侧任务行的数字也要跟着轮询更新：只刷新详情的话，生成完成后侧栏
+            // 会一直停在「0/0 首 · 0 个版本」，用户会以为任务没跑完。
+            setJobs((current) => {
+              const songs = Array.isArray(next.songs) ? next.songs : [];
+              const versionsList = Array.isArray(next.versions) ? next.versions : [];
+              const compositions = Array.isArray(next.compositions) ? next.compositions : [];
+              const readySongs = songs.filter((song) => song.status === "succeeded");
+              const coverSong = readySongs.find((song) => typeof song.coverFile === "string");
+              const summary = {
+                id: next.id,
+                name: next.name,
+                createdAt: next.createdAt,
+                updatedAt: next.updatedAt,
+                workflow: next.workflow,
+                songsReady: next.songsReady ?? readySongs.length,
+                songsTotal: next.songsTotal ?? songs.length,
+                versions: versionsList.filter((entry) => entry.status === "ready").length,
+                compositions: compositions.filter((entry) => entry.status === "ready").length,
+                engines: [...new Set(songs.map((song) => song.engine).filter((engine) => typeof engine === "string" && engine !== ""))],
+                busy: next.busy === true,
+                reviewMode: next.reviewMode ?? null,
+                ...(coverSong === undefined ? {} : { coverFile: coverSong.coverFile })
+              };
+              const exists = current.some((entry) => entry.id === next.id);
+              return exists
+                ? current.map((entry) => (entry.id === next.id ? { ...entry, ...summary } : entry))
+                : [summary, ...current];
+            });
             const ready = (next.songs ?? []).find((song) => song.status === "succeeded");
             setSelectedSongId((current) => {
               const exists = (next.songs ?? []).some((song) => song.id === current);
@@ -12623,7 +12778,15 @@
             });
             return next;
           } catch (error) {
-            if (ticket === seq.current) setNotice({ kind: "error", text: msg(error) });
+            if (ticket === seq.current && viewIs(id, version)) {
+              // 切换任务失败时别把 viewRef 停在拉不回来的目标上：恢复上一次成功
+              // 加载的任务，让它的轮询 / 刷新按钮继续可用（否则会卡在 A 的界面上
+              // 却永远不再刷新）。
+              if (lastLoadedJobIdRef.current !== id) {
+                viewRef.current = { jobId: lastLoadedJobIdRef.current, version: viewRef.current.version + 1 };
+              }
+              setNotice({ kind: "error", text: msg(error) });
+            }
             return undefined;
           }
         },
@@ -12674,8 +12837,20 @@
       // 表现就是「点完按钮转圈结束、歌不出来，切走再切回才出现」。
       React.useEffect(() => {
         if (job?.busy !== true || jobId === null) return undefined;
+        let pending = false;
         const timer = window.setInterval(() => {
-          void loadJob(jobId);
+          // 同一次轮询还没回来就别再发下一次：loadJob 每次都会 ++seq，请求慢于
+          // 4 秒时重叠轮询会让前一次成功结果永远被丢弃（轮询饥饿）。
+          if (pending) return;
+          // 用户可能刚切到别的任务或点了「新建音乐」：旧定时器在 effect 清理前
+          // 还可能响一次，不能让它把选择夺回去。
+          if (viewRef.current.jobId !== jobId) return;
+          pending = true;
+          void loadJob(jobId)
+            .catch(() => undefined)
+            .finally(() => {
+              pending = false;
+            });
         }, 4000);
         return () => window.clearInterval(timer);
       }, [job?.busy, jobId, loadJob]);
@@ -12767,6 +12942,27 @@
         }
       };
 
+      const adoptCreatedJob = (created) => {
+        seq.current++;
+        enterView(created.id);
+        lastLoadedJobIdRef.current = created.id;
+        setJob(created);
+        setJobId(created.id);
+        setSelectedSongId(null);
+        setSelectedScoreId(null);
+        setCreateOpen(false);
+      };
+
+      const startNewMusic = () => {
+        leaveView();
+        setJob(null);
+        setJobId(null);
+        setSelectedSongId(null);
+        setSelectedScoreId(null);
+        setPendingVersionId(null);
+        setCreateOpen(true);
+      };
+
       const submitCreate = async () => {
         if (api === undefined) return;
         const compose = workflow === "compose";
@@ -12803,11 +12999,7 @@
               reviewMode,
               workflow: "compose"
             });
-            setJob(created);
-            setJobId(created.id);
-            setSelectedSongId(null);
-            setSelectedScoreId(null);
-            setCreateOpen(false);
+            adoptCreatedJob(created);
             setJobs((current) => [{ id: created.id, name: created.name, workflow: "compose", songsReady: 0, songsTotal: 0, versions: 0, compositions: 0, engines: [], busy: false, updatedAt: created.updatedAt }, ...current.filter((entry) => entry.id !== created.id)]);
             await openMusicChat(
               buildComposeRequestPrompt({
@@ -12833,11 +13025,7 @@
               reviewMode,
               workflow: "generate"
             });
-            setJob(created);
-            setJobId(created.id);
-            setSelectedSongId(null);
-            setSelectedScoreId(null);
-            setCreateOpen(false);
+            adoptCreatedJob(created);
             setJobs((current) => [{ id: created.id, name: created.name, workflow: "generate", songsReady: 0, songsTotal: 0, versions: 0, compositions: 0, engines: [], busy: false, updatedAt: created.updatedAt }, ...current.filter((entry) => entry.id !== created.id)]);
             await openMusicChat(
               buildMusicRequestPrompt({
@@ -12878,9 +13066,11 @@
         if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(T("删除音乐任务「{n0}」？歌曲与所有版本都会一起删掉。", { n0: job.name }))) return;
         await withApi(async () => {
           await api.deleteMusicJob({ jobId: job.id });
+          leaveView();
           setJob(null);
           setJobId(null);
           setSelectedSongId(null);
+          setPendingVersionId(null);
           await loadJobs();
         }, setActionBusy);
       };
@@ -13517,7 +13707,7 @@
               loading ? h("p", { className: "SPR_empty" }, T("正在载入…")) : null,
               !loading ? h(React.Fragment, null,
                 createOpen || jobs.length === 0 ? createCard() : h("p", { className: "SPR_empty" }, T("从左侧选一个音乐任务，或点「新建音乐」开始。")),
-                h("div", { className: "SPR_toolbar" }, h(Btn, { primary: true, onClick: () => setCreateOpen(true) }, T("新建音乐")))
+                h("div", { className: "SPR_toolbar" }, h(Btn, { primary: true, onClick: startNewMusic }, T("新建音乐")))
               ) : null
             )
           : h(
@@ -13631,20 +13821,22 @@
           "div",
           { className: "SPR_side" },
           h("div", { className: "SPR_sideTitle" }, T("音乐任务（{n0}）", { n0: jobs.length })),
-          h(Btn, { primary: true, onClick: () => { setCreateOpen(true); setJob(null); } }, T("新建音乐")),
+          h(Btn, { primary: true, onClick: startNewMusic }, T("新建音乐")),
           jobs.length === 0
             ? h("p", { className: "SPR_hint" }, T("还没有任务。写一段灵感或贴一首歌词开始。"))
             : jobs.map((entry) =>
                 h(
-                  "button",
-                  { key: entry.id, type: "button", className: "SPR_projItem", "data-active": entry.id === jobId ? "true" : "false", onClick: () => void loadJob(entry.id) },
-                  h("span", { className: "SPR_projNameRow" },
-                    h("span", { className: "SPR_projName" }, entry.name),
-                    h(CopyIdButton, { id: entry.id, inline: true })
-                  ),
-                  h("span", { className: "SPR_projMeta" }, entry.workflow === "compose"
-                    ? T("谱曲 {n0} 版 · {n1}/{n2} 首", { n0: entry.compositions ?? 0, n1: entry.songsReady, n2: entry.songsTotal })
-                    : T("{n0}/{n1} 首 · {n2} 个版本", { n0: entry.songsReady, n1: entry.songsTotal, n2: entry.versions }))
+                  ProjRow,
+                  {
+                    key: entry.id,
+                    id: entry.id,
+                    name: entry.name,
+                    active: entry.id === jobId,
+                    onSelect: (id) => void loadJob(id),
+                    meta: entry.workflow === "compose"
+                      ? T("谱曲 {n0} 版 · {n1}/{n2} 首", { n0: entry.compositions ?? 0, n1: entry.songsReady, n2: entry.songsTotal })
+                      : T("{n0}/{n1} 首 · {n2} 个版本", { n0: entry.songsReady, n1: entry.songsTotal, n2: entry.versions })
+                  }
                 )
               )
         ),
@@ -13708,6 +13900,50 @@
       const audioInputRef = React.useRef(null);
       const seq = React.useRef(0);
       const loadedDraft = React.useRef({ jobId: null, prompt: "", settings: null });
+      // 当前正在查看的任务 + 选择代号。切换任务 / 新建 / 删除时递增代号，
+      // 旧任务的轮询、保存、创建等异步结果回来时一律丢弃，避免夺回选择。
+      const viewRef = React.useRef({ jobId: null, version: 0 });
+      const saveTicket = React.useRef(0);
+      const createTicket = React.useRef(0);
+      const generateTicket = React.useRef(0);
+      const exportTicket = React.useRef(0);
+      const refTicket = React.useRef(0);
+      const loadInFlight = React.useRef(null);
+      // 真正已经显示在任务卡上的任务（加载 B 期间仍指向 A；B 失败时按它恢复视图）。
+      const displayedJobRef = React.useRef(null);
+
+      const enterView = (id) => {
+        if (viewRef.current.jobId === id) return;
+        viewRef.current = { jobId: id, version: viewRef.current.version + 1 };
+        saveTicket.current++;
+        createTicket.current++;
+        generateTicket.current++;
+        exportTicket.current++;
+        refTicket.current++;
+        setSaving(false);
+        setCreating(false);
+        setGenerating(false);
+        setExporting(null);
+        setRefBusy(false);
+      };
+
+      const leaveView = () => {
+        seq.current++;
+        viewRef.current = { jobId: null, version: viewRef.current.version + 1 };
+        displayedJobRef.current = null;
+        saveTicket.current++;
+        createTicket.current++;
+        generateTicket.current++;
+        exportTicket.current++;
+        refTicket.current++;
+        setSaving(false);
+        setCreating(false);
+        setGenerating(false);
+        setExporting(null);
+        setRefBusy(false);
+      };
+
+      const viewIs = (jobId, version) => viewRef.current.jobId === jobId && viewRef.current.version === version;
 
       const loadConfig = React.useCallback(async () => {
         if (api === undefined) return;
@@ -13731,47 +13967,83 @@
         }
       }, [api]);
 
-      const loadJob = React.useCallback(async (id) => {
+      const loadJob = React.useCallback(async (id, options: { reuseInFlight?: boolean } = {}) => {
         if (api === undefined || typeof id !== "string" || id === "") return undefined;
-        const ticket = ++seq.current;
-        try {
-          const next = await api.getSfxJob({ jobId: id });
-          if (ticket !== seq.current) return undefined;
-          setJob(next);
-          setJobId(id);
-          // 左侧列表也要跟着轮询更新：只刷新详情的话，生成完成后列表会一直停在
-          // 「0 条 · ⏳」，用户会以为任务没跑完。
-          setJobs((current) => {
-            const takes = Array.isArray(next.takes) ? next.takes : [];
-            const latest = takes[takes.length - 1];
-            const summary = {
-              id: next.id,
-              name: next.name,
-              createdAt: next.createdAt,
-              updatedAt: next.updatedAt,
-              status: next.status,
-              busy: next.busy === true,
-              takes: takes.length,
-              latestDuration: latest?.duration ?? null,
-              format: latest?.format ?? null,
-              reviewMode: next.reviewMode ?? null
-            };
-            const exists = current.some((entry) => entry.id === next.id);
-            return exists
-              ? current.map((entry) => (entry.id === next.id ? { ...entry, ...summary } : entry))
-              : [summary, ...current];
-          });
-          const force = loadedDraft.current.jobId !== next.id;
-          const nextPrompt = typeof next.prompt === "string" ? next.prompt : "";
-          const nextSettings = sfxSettingsOf(next);
-          setPromptDraft((current) => mergeDrafts(current, loadedDraft.current.prompt, nextPrompt, force));
-          setSettingsDraft((current) => mergeDrafts(current, loadedDraft.current.settings, nextSettings, force));
-          loadedDraft.current = { jobId: next.id, prompt: nextPrompt, settings: nextSettings };
-          return next;
-        } catch (error) {
-          if (ticket === seq.current) setNotice({ kind: "error", text: msg(error) });
-          return undefined;
+        // 只有定时器轮询可以复用在途请求，避免轮询慢于 2.5 秒周期时响应全被判过期。
+        // 手动刷新 / 提交生成后的刷新必须重新发起，不能复用提交前的旧读。
+        const inFlight = loadInFlight.current;
+        if (options?.reuseInFlight === true && inFlight !== null && inFlight.jobId === id && inFlight.version === viewRef.current.version && viewRef.current.jobId === id) {
+          return inFlight.promise;
         }
+        const ticket = ++seq.current;
+        enterView(id);
+        const version = viewRef.current.version;
+        const promise = (async () => {
+          try {
+            const next = await api.getSfxJob({ jobId: id });
+            if (ticket !== seq.current) return undefined;
+            if (!viewIs(id, version)) return undefined;
+            setJob(next);
+            setJobId(id);
+            displayedJobRef.current = id;
+            // 左侧列表也要跟着轮询更新：只刷新详情的话，生成完成后列表会一直停在
+            // 「0 条 · ⏳」，用户会以为任务没跑完。
+            setJobs((current) => {
+              const takes = Array.isArray(next.takes) ? next.takes : [];
+              const latest = takes[takes.length - 1];
+              const summary = {
+                id: next.id,
+                name: next.name,
+                createdAt: next.createdAt,
+                updatedAt: next.updatedAt,
+                status: next.status,
+                busy: next.busy === true,
+                takes: takes.length,
+                latestDuration: latest?.duration ?? null,
+                format: latest?.format ?? null,
+                reviewMode: next.reviewMode ?? null
+              };
+              const exists = current.some((entry) => entry.id === next.id);
+              return exists
+                ? current.map((entry) => (entry.id === next.id ? { ...entry, ...summary } : entry))
+                : [summary, ...current];
+            });
+            const previous = loadedDraft.current;
+            const force = previous.jobId !== next.id;
+            const nextPrompt = typeof next.prompt === "string" ? next.prompt : "";
+            const nextSettings = sfxSettingsOf(next);
+            loadedDraft.current = { jobId: next.id, prompt: nextPrompt, settings: nextSettings };
+            setPromptDraft((current) => mergeDrafts(current, previous.prompt, nextPrompt, force));
+            setSettingsDraft((current) => mergeDrafts(current, previous.settings, nextSettings, force));
+            return next;
+          } catch (error) {
+            if (ticket === seq.current && viewIs(id, version)) {
+              // 读取失败：恢复到「实际显示着的任务」的视图，避免 view 指向正在加载
+              // 的任务、界面却还显示上一个任务，导致后续保存 / 轮询被错误判成旧任务。
+              // 版本号继续递增，让加载期间发起的操作也一并失效。
+              const displayed = displayedJobRef.current;
+              if (displayed !== id) {
+                viewRef.current = { jobId: displayed, version: viewRef.current.version + 1 };
+                saveTicket.current++;
+                createTicket.current++;
+                generateTicket.current++;
+                exportTicket.current++;
+                refTicket.current++;
+                setSaving(false);
+                setCreating(false);
+                setGenerating(false);
+                setExporting(null);
+                setRefBusy(false);
+              }
+              setNotice({ kind: "error", text: msg(error) });
+            }
+            return undefined;
+          } finally {
+            if (loadInFlight.current !== null && loadInFlight.current.ticket === ticket) loadInFlight.current = null;
+          }
+        })();
+        loadInFlight.current = { jobId: id, version, ticket, promise };
+        return promise;
       }, [api]);
 
       React.useEffect(() => {
@@ -13783,18 +14055,25 @@
 
       // 深链接：module=sfx&job=f…；没有 job 就落到第一个任务或打开新建。
       React.useEffect(() => {
-        if (intent === null || intent.module !== "sfx") return;
+        if (intent === null || intent.module !== "sfx") return undefined;
         const target = typeof intent.jobId === "string" && intent.jobId !== "" ? intent.jobId : intent.projectId;
+        let active = true;
         void (async () => {
           if (typeof target === "string" && target !== "") {
             await loadJob(target);
-            setCreateOpen(false);
+            // 用户可能在读取期间已经切走或打开新建，过期结果不能再动界面。
+            if (active && viewRef.current.jobId === target && displayedJobRef.current === target) setCreateOpen(false);
           } else {
+            const version = viewRef.current.version;
             const list = await loadJobs();
+            if (!active || viewRef.current.jobId !== null || viewRef.current.version !== version) return;
             if (list.length > 0) await loadJob(list[0].id);
-            else setCreateOpen(true);
+            else if (active && viewRef.current.jobId === null && viewRef.current.version === version) setCreateOpen(true);
           }
         })();
+        return () => {
+          active = false;
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [intent]);
 
@@ -13802,29 +14081,40 @@
       React.useEffect(() => {
         if (job?.busy !== true || jobId === null) return undefined;
         const timer = window.setInterval(() => {
-          void loadJob(jobId);
+          // 切到别的任务 / 新建后，这个旧定时器可能还没被 React 清掉；它不能再去拉
+          // 旧任务，否则 enterView(旧任务) 会把刚选中的 B 取消掉。
+          if (viewRef.current.jobId !== jobId) return;
+          void loadJob(jobId, { reuseInFlight: true });
         }, 2500);
         return () => window.clearInterval(timer);
       }, [job?.busy, jobId, loadJob]);
 
       const saveJob = async () => {
         if (api === undefined || jobId === null) return undefined;
+        const targetJobId = jobId;
+        const version = viewRef.current.version;
+        const sentPrompt = promptDraft;
+        const sentSettings = settingsDraft;
+        const ticket = ++saveTicket.current;
         setSaving(true);
         try {
-          const saved = await api.saveSfxJob({ jobId, prompt: promptDraft, settings: settingsDraft });
+          const saved = await api.saveSfxJob({ jobId: targetJobId, prompt: sentPrompt, settings: sentSettings });
+          if (!viewIs(targetJobId, version)) return undefined;
           setJob(saved);
-          const nextPrompt = typeof saved.prompt === "string" ? saved.prompt : promptDraft;
+          const nextPrompt = typeof saved.prompt === "string" ? saved.prompt : sentPrompt;
           const nextSettings = sfxSettingsOf(saved);
-          loadedDraft.current = { jobId, prompt: nextPrompt, settings: nextSettings };
-          setPromptDraft(nextPrompt);
-          setSettingsDraft(nextSettings);
+          loadedDraft.current = { jobId: targetJobId, prompt: nextPrompt, settings: nextSettings };
+          // 保存期间用户可能又改了输入：只把「等于提交时值」的字段跟随宿主返回值，
+          // 已经改过的保留现状。
+          setPromptDraft((current) => mergeDrafts(current, sentPrompt, nextPrompt, false));
+          setSettingsDraft((current) => mergeDrafts(current, sentSettings, nextSettings, false));
           setNotice({ kind: "ok", text: T("提示词与参数已保存") });
           return saved;
         } catch (error) {
-          setNotice({ kind: "error", text: msg(error) });
+          if (viewIs(targetJobId, version)) setNotice({ kind: "error", text: msg(error) });
           return undefined;
         } finally {
-          setSaving(false);
+          if (ticket === saveTicket.current) setSaving(false);
         }
       };
 
@@ -13834,21 +14124,30 @@
           setNotice({ kind: "error", text: T("先写点内容：要什么声音。") });
           return;
         }
+        const targetJobId = jobId;
+        const version = viewRef.current.version;
+        const sentPrompt = promptDraft;
+        const sentSettings = settingsDraft;
+        const ticket = ++generateTicket.current;
         setGenerating(true);
         try {
-          await api.saveSfxJob({ jobId, prompt: promptDraft, settings: settingsDraft });
-          const result = await api.runSfxGeneration({ jobId });
-          if (result?.started !== true) {
-            setNotice({ kind: "error", text: result?.reason ?? T("提交没有启动") });
+          await api.saveSfxJob({ jobId: targetJobId, prompt: sentPrompt, settings: sentSettings });
+          const result = await api.runSfxGeneration({ jobId: targetJobId });
+          if (viewIs(targetJobId, version)) {
+            if (result?.started !== true) {
+              setNotice({ kind: "error", text: result?.reason ?? T("提交没有启动") });
+            } else {
+              setNotice({ kind: "ok", text: T("已提交生成：每次生成都会真实计费，请等它跑完。") });
+            }
+            await loadJob(targetJobId);
+            await loadJobs();
           } else {
-            setNotice({ kind: "ok", text: T("已提交生成：每次生成都会真实计费，请等它跑完。") });
+            await loadJobs();
           }
-          await loadJob(jobId);
-          await loadJobs();
         } catch (error) {
-          setNotice({ kind: "error", text: msg(error) });
+          if (viewIs(targetJobId, version)) setNotice({ kind: "error", text: msg(error) });
         } finally {
-          setGenerating(false);
+          if (ticket === generateTicket.current) setGenerating(false);
         }
       };
 
@@ -13858,55 +14157,72 @@
           setNotice({ kind: "error", text: T("先写点内容：要什么声音。") });
           return;
         }
+        const version = viewRef.current.version;
+        const createDraft = draft;
+        const ticket = ++createTicket.current;
         setCreating(true);
         try {
           const created = await api.createSfxJob({
-            name: draft.name.trim() === "" ? undefined : draft.name,
-            prompt: draft.prompt,
-            settings: { format: draft.format, sampleRate: draft.sampleRate },
+            name: createDraft.name.trim() === "" ? undefined : createDraft.name,
+            prompt: createDraft.prompt,
+            settings: { format: createDraft.format, sampleRate: createDraft.sampleRate },
             reviewMode
           });
-          setJob(created);
-          setJobId(created.id);
-          setCreateOpen(false);
-          setPromptDraft(created.prompt ?? draft.prompt);
-          setSettingsDraft(sfxSettingsOf(created));
-          loadedDraft.current = { jobId: created.id, prompt: created.prompt ?? draft.prompt, settings: sfxSettingsOf(created) };
-          setDraft({ name: "", prompt: "", format: config?.sfxFormat ?? "wav", sampleRate: config?.sfxSampleRate ?? 24000 });
+          if (viewIs(null, version)) {
+            seq.current++;
+            enterView(created.id);
+            setJob(created);
+            setJobId(created.id);
+            displayedJobRef.current = created.id;
+            setCreateOpen(false);
+            setPromptDraft(created.prompt ?? createDraft.prompt);
+            setSettingsDraft(sfxSettingsOf(created));
+            loadedDraft.current = { jobId: created.id, prompt: created.prompt ?? createDraft.prompt, settings: sfxSettingsOf(created) };
+            setDraft({ name: "", prompt: "", format: config?.sfxFormat ?? "wav", sampleRate: config?.sfxSampleRate ?? 24000 });
+          }
           await loadJobs();
         } catch (error) {
-          setNotice({ kind: "error", text: msg(error) });
+          if (viewIs(null, version)) setNotice({ kind: "error", text: msg(error) });
         } finally {
-          setCreating(false);
+          if (ticket === createTicket.current) setCreating(false);
         }
       };
 
       const removeJob = async () => {
         if (api === undefined || jobId === null) return;
         if (!window.confirm(T("删除音效任务「{n0}」？所有生成与导出都会一起删掉。", { n0: job?.name ?? jobId }))) return;
+        const targetJobId = jobId;
+        const version = viewRef.current.version;
         try {
-          await api.deleteSfxJob({ jobId });
-          setJob(null);
-          setJobId(null);
-          setNotice({ kind: "ok", text: T("任务已删除") });
+          await api.deleteSfxJob({ jobId: targetJobId });
+          if (viewIs(targetJobId, version)) {
+            leaveView();
+            setJob(null);
+            setJobId(null);
+            setNotice({ kind: "ok", text: T("任务已删除") });
+          }
           await loadJobs();
         } catch (error) {
-          setNotice({ kind: "error", text: msg(error) });
+          if (viewIs(targetJobId, version)) setNotice({ kind: "error", text: msg(error) });
         }
       };
 
       const exportTake = async (takeId, zip) => {
         if (api === undefined || jobId === null) return;
+        const targetJobId = jobId;
+        const version = viewRef.current.version;
+        const ticket = ++exportTicket.current;
         setExporting(zip === true ? "zip" : takeId);
         try {
-          const result = await api.exportSfx(zip === true ? { jobId, zip: true } : { jobId, takeId });
+          const result = await api.exportSfx(zip === true ? { jobId: targetJobId, zip: true } : { jobId: targetJobId, takeId });
+          if (!viewIs(targetJobId, version)) return;
           setExportResult(result);
           setNotice({ kind: "ok", text: T("已导出：{n0}", { n0: result.path ?? result.file ?? "" }) });
-          await loadJob(jobId);
+          await loadJob(targetJobId);
         } catch (error) {
-          setNotice({ kind: "error", text: msg(error) });
+          if (viewIs(targetJobId, version)) setNotice({ kind: "error", text: msg(error) });
         } finally {
-          setExporting(null);
+          if (ticket === exportTicket.current) setExporting(null);
         }
       };
 
@@ -13915,6 +14231,9 @@
         const file = event?.target?.files?.[0];
         event.target.value = "";
         if (file === undefined) return;
+        const targetJobId = jobId;
+        const version = viewRef.current.version;
+        const ticket = ++refTicket.current;
         setRefBusy(true);
         try {
           const base64 = await new Promise((resolve, reject) => {
@@ -13923,38 +14242,46 @@
             reader.onerror = () => reject(new Error(T("读取文件失败")));
             reader.readAsDataURL(file);
           });
-          const next = await api.uploadSfxRef({ jobId, kind, name: file.name, data: base64 });
+          const next = await api.uploadSfxRef({ jobId: targetJobId, kind, name: file.name, data: base64 });
+          if (!viewIs(targetJobId, version)) return;
           setJob(next);
           setNotice({ kind: "ok", text: T("参考素材已上传") });
         } catch (error) {
-          setNotice({ kind: "error", text: msg(error) });
+          if (viewIs(targetJobId, version)) setNotice({ kind: "error", text: msg(error) });
         } finally {
-          setRefBusy(false);
+          if (ticket === refTicket.current) setRefBusy(false);
         }
       };
 
       const removeRef = async (kind, file = undefined) => {
         if (api === undefined || jobId === null) return;
+        const targetJobId = jobId;
+        const version = viewRef.current.version;
+        const ticket = ++refTicket.current;
         setRefBusy(true);
         try {
-          const next = await api.removeSfxRef({ jobId, kind, ...(file === undefined ? {} : { file }) });
+          const next = await api.removeSfxRef({ jobId: targetJobId, kind, ...(file === undefined ? {} : { file }) });
+          if (!viewIs(targetJobId, version)) return;
           setJob(next);
           setNotice({ kind: "ok", text: T("参考素材已删除") });
         } catch (error) {
-          setNotice({ kind: "error", text: msg(error) });
+          if (viewIs(targetJobId, version)) setNotice({ kind: "error", text: msg(error) });
         } finally {
-          setRefBusy(false);
+          if (ticket === refTicket.current) setRefBusy(false);
         }
       };
 
       const approve = async (approved) => {
         if (api === undefined || jobId === null) return;
+        const targetJobId = jobId;
+        const version = viewRef.current.version;
         try {
-          const next = await api.setSfxApproved({ jobId, stage: "generate", approved });
+          const next = await api.setSfxApproved({ jobId: targetJobId, stage: "generate", approved });
+          if (!viewIs(targetJobId, version)) return;
           setJob(next);
           setNotice({ kind: "ok", text: approved ? T("已标记通过") : T("已取消通过") });
         } catch (error) {
-          setNotice({ kind: "error", text: msg(error) });
+          if (viewIs(targetJobId, version)) setNotice({ kind: "error", text: msg(error) });
         }
       };
 
@@ -14129,18 +14456,24 @@
           "div",
           { className: "SPR_side" },
           h("div", { className: "SPR_sideTitle" }, T("音效任务（{n0}）", { n0: jobs.length })),
-          h(Btn, { primary: true, "data-testid": "sfx-create-open", onClick: () => { setDraft({ name: "", prompt: "", format: config?.sfxFormat ?? "wav", sampleRate: config?.sfxSampleRate ?? 24000 }); setCreateOpen(true); setJob(null); setJobId(null); } }, T("新建音效")),
+          h(Btn, { primary: true, "data-testid": "sfx-create-open", onClick: () => { leaveView(); setDraft({ name: "", prompt: "", format: config?.sfxFormat ?? "wav", sampleRate: config?.sfxSampleRate ?? 24000 }); setCreateOpen(true); setJob(null); setJobId(null); } }, T("新建音效")),
           jobs.length === 0
             ? h("p", { className: "SPR_hint" }, T("还没有任务。写一句「要什么声音」开始。"))
             : jobs.map((entry) =>
                 h(
-                  "button",
-                  { key: entry.id, type: "button", className: "SPR_projItem", "data-active": entry.id === jobId ? "true" : "false", onClick: () => void loadJob(entry.id) },
-                  h("span", { className: "SPR_projNameRow" },
-                    h("span", { className: "SPR_projName" }, entry.name),
-                    h(CopyIdButton, { id: entry.id, inline: true })
-                  ),
-                  h("span", { className: "SPR_projMeta" }, `${entry.takes ?? 0} 条${entry.latestDuration ? ` · ${Number(entry.latestDuration).toFixed(2)}s` : ""}${entry.busy ? " · ⏳" : ""}`)
+                  ProjRow,
+                  {
+                    key: entry.id,
+                    id: entry.id,
+                    name: entry.name,
+                    active: entry.id === jobId,
+                    onSelect: (id) => void loadJob(id),
+                    meta: [
+                      T("{n0} 条音效", { n0: entry.takes ?? 0 }),
+                      entry.latestDuration ? T("最近 {n0}s", { n0: Number(entry.latestDuration).toFixed(2) }) : null,
+                      entry.busy ? "⏳" : null
+                    ].filter((part) => part !== null).join(" · ")
+                  }
                 )
               )
         ),
@@ -14365,6 +14698,17 @@
       const stageRef = React.useRef(null);
       const imageRefs = React.useRef({});
       const addFileRef = React.useRef(null);
+      /**
+       * 项目加载守卫：当前选中的项目 id 与请求序号。
+       *
+       * 切换项目（`loadProject(id)` 不带 keepCamera）会更新选中 id；
+       * 后台刷新（`loadProject(id, true)`）必须先命中当前选中项目，再按序号收口。
+       * 否则切到 B 的读盘还在飞时，旧项目 A 的 1.5 秒 busy 轮询会自增序号把 B
+       * 的响应丢掉，或者旧操作结束后的回读把界面切回 A。
+       */
+      const loadGuard = React.useRef({ seq: 0, projectId: null as string | null });
+      const intentRef = React.useRef(intent);
+      intentRef.current = intent;
 
       /** 把拖动距离换算成归一化锚点；0~1 之外夹住，避免把图片拖丢。 */
       const clampAnchor = (value: number): number => Math.max(0, Math.min(1, value));
@@ -14423,8 +14767,17 @@
       const loadProject = React.useCallback(
         async (id, keepCamera = false) => {
           if (id === null || id === undefined) return;
+          const guard = loadGuard.current;
+          const previousId = guard.projectId;
+          if (keepCamera === true) {
+            if (guard.projectId !== id) return undefined;
+          } else {
+            guard.projectId = id;
+          }
+          const seq = ++guard.seq;
           try {
             const next = await api.getIsoProject({ projectId: id });
+            if (seq !== guard.seq || guard.projectId !== id) return undefined;
             setView((current) => {
               if (current === null || current.id !== next.id) {
                 setLayerIndex(0);
@@ -14438,6 +14791,11 @@
             if (keepCamera !== true) fittedRef.current = "";
             return next;
           } catch (error) {
+            if (seq !== guard.seq || guard.projectId !== id) return undefined;
+            // 切到 B 失败时界面仍停在旧项目 A：把选中状态退回 A，A 的轮询才能继续刷新。
+            if (keepCamera !== true && previousId !== null && previousId !== undefined && previousId !== id) {
+              guard.projectId = previousId;
+            }
             setNotice({ kind: "error", text: msg(error) });
             return undefined;
           }
@@ -14448,11 +14806,17 @@
       React.useEffect(() => {
         void (async () => {
           const list = await refreshProjects();
-          if (intent !== null && intent.module === "iso" && typeof intent.jobId === "string") {
-            await loadProject(intent.jobId);
-            if (intent.stage === "export") setOpenCard("export");
-            return;
-          }
+          const pending = intentRef.current;
+          const pendingId =
+            pending !== null && pending !== undefined && pending.module === "iso"
+              ? typeof pending.jobId === "string" && pending.jobId !== ""
+                ? pending.jobId
+                : typeof pending.projectId === "string" && pending.projectId !== ""
+                  ? pending.projectId
+                  : undefined
+              : undefined;
+          // 深链接由下面那条 effect 负责选中目标项目；默认选第一个项目不要把它顶掉。
+          if (typeof pendingId === "string" && pendingId !== "") return;
           if (list.length > 0) await loadProject(list[0].id);
         })();
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -14464,6 +14828,7 @@
         if (typeof id !== "string" || id === "") return;
         void (async () => {
           const loaded = await loadProject(id);
+          if (loaded === undefined) return;
           if (intent.stage === "export") setOpenCard("export");
           if (intent.dialog === "add") await openIsoAiAssetDraft(intent, loaded);
         })();
@@ -14583,7 +14948,14 @@
       // 作业进行中轮询（预览 / 导出）
       React.useEffect(() => {
         if (view === null || view.busy !== true) return undefined;
-        const timer = setInterval(() => void loadProject(view.id, true), 1500);
+        let pending = false;
+        const timer = setInterval(() => {
+          if (pending) return;
+          pending = true;
+          void loadProject(view.id, true).finally(() => {
+            pending = false;
+          });
+        }, 1500);
         return () => clearInterval(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [view?.id, view?.busy, api]);
@@ -15072,11 +15444,18 @@
       const deleteProject = async () => {
         if (view === null) return;
         if (typeof window !== "undefined" && !window.confirm(T("确定删除项目「{n0}」？项目目录会被整个移除，无法撤销。", { n0: view.name }))) return;
+        const deletingId = view.id;
         try {
-          await api.deleteIsoProject({ projectId: view.id });
+          await api.deleteIsoProject({ projectId: deletingId });
+          // 删除期间发起的旧项目读盘必须失效，不能把已删项目读回来。
+          if (loadGuard.current.projectId === deletingId) loadGuard.current.seq++;
           const list = await refreshProjects();
+          // 用户在删除期间已经切去别的项目：只刷新列表，不要抢回选中。
+          if (loadGuard.current.projectId !== deletingId) return;
           if (list.length > 0) await loadProject(list[0].id);
           else {
+            loadGuard.current.projectId = null;
+            loadGuard.current.seq++;
             setView(null);
             clearPlan();
           }
@@ -15745,12 +16124,14 @@
         h("button", { type: "button", className: "SPR_isoMenuItem", onClick: () => { setMenuOpen(false); setNameAsk({ mode: "rename", title: T("重命名项目"), value: view.name }); } }, T("重命名")),
         h("button", { type: "button", className: "SPR_isoMenuItem", onClick: () => { setMenuOpen(false); void deleteProject(); } }, T("删除项目")),
         h("div", { className: "SPR_isoMenuLabel" }, T("切换项目")),
-        projects.map((entry) => h("button", { key: entry.id, type: "button", className: "SPR_isoMenuItem", "data-on": entry.id === view.id ? "true" : undefined, onClick: () => { setMenuOpen(false); void loadProject(entry.id); } },
-          h("span", { className: "SPR_projNameRow" },
-            h("span", { className: "SPR_projName" }, entry.name),
-            h(CopyIdButton, { id: entry.id, inline: true })
-          )
-        ))
+        projects.map((entry) => h(ProjRow, {
+          key: entry.id,
+          id: entry.id,
+          name: entry.name,
+          active: entry.id === view.id,
+          className: "SPR_isoMenuItem",
+          onSelect: (id) => { setMenuOpen(false); void loadProject(id); }
+        }))
       );
 
       const palette = h("div", { className: "SPR_isoPalette" },
@@ -16021,13 +16402,19 @@
        */
       const loadedDrafts = React.useRef({ id: null, prompt: "", suffix: "", settings: {}, keying: {} });
       const imageSaveQueue = React.useRef(Promise.resolve());
+      /** 当前选中的任务 id（同步更新；异步回调 / 保存回写据此判断是否还是同一个任务）。 */
+      const jobIdRef = React.useRef(null);
+      /**
+       * 任务加载状态：epoch 只在切换 / 删除时自增（旧任务的响应据此丢弃）；
+       * seq 记录请求序号，applied 记录最后应用的响应 —— 同一任务的慢响应
+       * 若晚于更新的响应返回会被丢弃，但若更新响应还没回来仍会先应用，
+       * 不会因为轮询不断 ++ 而永远无法更新。
+       */
+      const loadState = React.useRef({ epoch: 0, seq: 0, applied: 0 });
 
-      React.useEffect(() => {
-        if (intent === null) return;
-        if (intent.module === "image" && typeof intent.jobId === "string") setJobId(intent.jobId);
-      }, [intent]);
-
-      const busy = (job !== null && (job.items ?? []).some((item) => item.status === "running")) || tasks.active;
+      const busy =
+        (job !== null && job.id === jobId && (job.items ?? []).some((item) => item.status === "running")) ||
+        tasks.active;
 
       const refresh = React.useCallback(async () => {
         try {
@@ -16041,9 +16428,16 @@
       }, [api]);
 
       const load = React.useCallback(async (id) => {
-        if (id === null) return;
+        if (id === null || id === undefined || id !== jobIdRef.current) return;
+        const state = loadState.current;
+        const epoch = state.epoch;
+        const seq = ++state.seq;
         try {
           const next = await api.getImageJob(id);
+          if (epoch !== state.epoch || id !== jobIdRef.current) return;
+          if (next === null || next === undefined) return;
+          if (seq < state.applied) return;
+          state.applied = seq;
           const previous = loadedDrafts.current;
           const force = previous.id !== id;
           const settings = { ...(next.settings ?? {}) };
@@ -16055,16 +16449,39 @@
           setSettingsDraft((current) => mergeDrafts(current, previous.settings, settings, force));
           setKeyingDraft((current) => mergeDrafts(current, previous.keying, keying, force));
         } catch (error) {
+          if (epoch !== state.epoch || id !== jobIdRef.current) return;
+          if (seq !== state.seq) return;
           setNotice({ kind: "error", text: msg(error) });
         }
       }, [api]);
 
+      const selectJob = React.useCallback((id) => {
+        const next = id ?? null;
+        if (next !== null && jobIdRef.current === next) {
+          // 重复点当前任务（例如上次读取失败）时允许重试。
+          void load(next);
+          return;
+        }
+        if (jobIdRef.current === next) return;
+        jobIdRef.current = next;
+        loadState.current.epoch += 1;
+        loadState.current.applied = 0;
+        setJobId(next);
+        // 切换期间不保留旧任务内容：否则新任务还没读回来时，界面上的按钮仍会操作旧任务。
+        setJob(null);
+      }, [load]);
+
+      React.useEffect(() => {
+        if (intent === null) return;
+        if (intent.module === "image" && typeof intent.jobId === "string") selectJob(intent.jobId);
+      }, [intent, selectJob]);
+
       React.useEffect(() => {
         void (async () => {
           const list = await refresh();
-          if (list.length > 0) setJobId((current) => current ?? list[0].id);
+          if (list.length > 0 && jobIdRef.current === null) selectJob(list[0].id);
         })();
-      }, [refresh]);
+      }, [refresh, selectJob]);
 
       React.useEffect(() => {
         if (jobId !== null) void load(jobId);
@@ -16072,7 +16489,20 @@
 
       React.useEffect(() => {
         if (!busy || jobId === null) return undefined;
-        const timer = setInterval(() => void load(jobId), 2500);
+        let pending = false;
+        const timer = setInterval(() => {
+          if (pending) return;
+          pending = true;
+          void (async () => {
+            try {
+              await load(jobId);
+            } catch {
+              /* load 内部已处理错误；这里只负责复位 pending */
+            } finally {
+              pending = false;
+            }
+          })();
+        }, 2500);
         return () => clearInterval(timer);
       }, [busy, jobId, load]);
 
@@ -16081,15 +16511,18 @@
        * 界面据此在对应预览上盖 loading、把按钮变成转圈。
        */
       const run = async (fn, okText = undefined, feedback = undefined) => {
+        const targetId = jobIdRef.current;
         const invoke = async () => {
           try {
             const value = await fn();
             if (okText !== undefined) setNotice({ kind: "ok", text: okText });
-            if (jobId !== null) await load(jobId);
+            // 只刷新「操作前选中的那个任务」。新建 / 删除会在 fn 里切换任务，
+            // 此时交给切换后的 effect 去读新任务；旧闭包里的 id 绝不能覆盖新任务。
+            if (jobIdRef.current === targetId && jobIdRef.current !== null) await load(jobIdRef.current);
             await refresh();
             return value;
           } catch (error) {
-            setNotice({ kind: "error", text: msg(error) });
+            if (jobIdRef.current === targetId) setNotice({ kind: "error", text: msg(error) });
             return undefined;
           }
         };
@@ -16103,7 +16536,7 @@
         await run(async () => {
           const created = await api.createImageJob({ name });
           await refresh();
-          setJobId(created.jobId);
+          selectJob(created.jobId);
         }, T("已新建图片任务"), { key: K_IMG_CREATE, label: T("正在新建任务…") });
       };
 
@@ -16116,13 +16549,26 @@
       const saveJob = (patch) => run(() => enqueueImageSave(patch), T("已保存"));
 
       const del = async () => {
-        if (job === null) return;
+        if (job === null || job.id !== jobId) return;
         if (typeof window !== "undefined" && !window.confirm(T("删除任务「{n0}」？目录会被整个移除。", { n0: job.name }))) return;
+        const targetId = job.id;
+        // 删除期间先隐藏旧内容并作废在飞的 load，避免旧请求迟到把已删任务重新显示出来。
+        loadState.current.epoch += 1;
+        loadState.current.applied = 0;
+        setJob(null);
         await run(async () => {
-          await api.deleteImageJob({ jobId: job.id });
+          try {
+            await api.deleteImageJob({ jobId: targetId });
+          } catch (error) {
+            if (jobIdRef.current === targetId) await load(targetId);
+            throw error;
+          }
           const list = await refresh();
-          setJobId(list.length > 0 ? list[0].id : null);
-          if (list.length === 0) setJob(null);
+          if (jobIdRef.current === targetId) {
+            selectJob(list.length > 0 ? list[0].id : null);
+          } else if (list.length === 0) {
+            selectJob(null);
+          }
         }, T("已删除"));
       };
 
@@ -16155,7 +16601,7 @@
             title: T("图片任务"),
             items: jobs,
             activeId: jobId,
-            onSelect: setJobId,
+            onSelect: selectJob,
             onCreate: create,
             renderMeta: (item) => T("{n0} 张 · 抠像 {n1}", { n0: item.ready, n1: item.keyed })
           }),
@@ -16170,11 +16616,11 @@
               "div",
               { className: "SPR_toolbar" },
               h(BusyBtn, { onClick: create, primary: true, busy: tasks.has(K_IMG_CREATE), busyText: T("正在新建…") }, T("新建任务")),
-              job !== null ? h(Btn, { onClick: del, danger: true }, T("删除任务")) : null,
-              job !== null ? h(CopyIdButton, { id: job.id }) : null,
+              job !== null && job.id === jobId ? h(Btn, { onClick: del, danger: true }, T("删除任务")) : null,
+              job !== null && job.id === jobId ? h(CopyIdButton, { id: job.id }) : null,
               h(BusyBadge, { show: tasks.active, text: tasks.label(K_IMG_JOB) ?? tasks.label(K_IMG_KEY) ?? tasks.label(K_IMG_UPLOAD) ?? tasks.firstLabel ?? T("正在调用接口…") })
             ),
-            job === null
+            job === null || job.id !== jobId
               ? h("p", { className: "SPR_empty" }, T("请选择或新建一个图片任务"))
               : h(
                   React.Fragment,
@@ -16477,11 +16923,15 @@
        * 用户正在改提示词 / 时长时会被打回原形。判定见 `mergeDrafts`。
        */
       const loadedDrafts = React.useRef({ id: null, prompt: "", suffix: "", settings: {}, keying: {} });
-
-      React.useEffect(() => {
-        if (intent === null) return;
-        if (intent.module === "sequence" && typeof intent.jobId === "string") setJobId(intent.jobId);
-      }, [intent]);
+      /** 当前选中的任务 id（同步更新；异步回调 / 保存回写据此判断是否还是同一个任务）。 */
+      const jobIdRef = React.useRef(null);
+      /**
+       * 任务加载状态：epoch 只在切换 / 删除时自增（旧任务的响应据此丢弃）；
+       * seq 记录请求序号，applied 记录最后应用的响应 —— 同一任务的慢响应
+       * 若晚于更新的响应返回会被丢弃，但若更新响应还没回来仍会先应用，
+       * 不会因为轮询不断 ++ 而永远无法更新。
+       */
+      const loadState = React.useRef({ epoch: 0, seq: 0, applied: 0 });
 
       // 时长与分辨率档位跟着全局模型走（优云智算版 H3 多 1080P、可到 30 秒）。
       const modelCaps = globalConfig?.minimaxCapabilities ?? {
@@ -16498,7 +16948,7 @@
       // 视频、抽帧、抠像/合成任一在跑就保持轮询。
       // 抽帧是后台任务，只刷新一次会一直停在「还没有序列帧」上（实测踩过）。
       const running =
-        (job !== null &&
+        (job !== null && job.id === jobId &&
           (job.video?.status === "running" || job.frames?.status === "running" || job.sheet?.status === "running")) ||
         tasks.active;
 
@@ -16514,9 +16964,16 @@
       }, [api]);
 
       const load = React.useCallback(async (id) => {
-        if (id === null) return;
+        if (id === null || id === undefined || id !== jobIdRef.current) return;
+        const state = loadState.current;
+        const epoch = state.epoch;
+        const seq = ++state.seq;
         try {
           const next = await api.getSequenceJob(id);
+          if (epoch !== state.epoch || id !== jobIdRef.current) return;
+          if (next === null || next === undefined) return;
+          if (seq < state.applied) return;
+          state.applied = seq;
           const previous = loadedDrafts.current;
           const force = previous.id !== id;
           const settings = { ...(next.settings ?? {}) };
@@ -16528,21 +16985,39 @@
           setSettingsDraft((current) => mergeDrafts(current, previous.settings, settings, force));
           setKeyingDraft((current) => mergeDrafts(current, previous.keying, keying, force));
         } catch (error) {
+          if (epoch !== state.epoch || id !== jobIdRef.current) return;
+          if (seq !== state.seq) return;
           setNotice({ kind: "error", text: msg(error) });
         }
       }, [api]);
 
-      const jobIdRef = React.useRef(null);
+      const selectJob = React.useCallback((id) => {
+        const next = id ?? null;
+        if (next !== null && jobIdRef.current === next) {
+          // 重复点当前任务（例如上次读取失败）时允许重试。
+          void load(next);
+          return;
+        }
+        if (jobIdRef.current === next) return;
+        jobIdRef.current = next;
+        loadState.current.epoch += 1;
+        loadState.current.applied = 0;
+        setJobId(next);
+        // 切换期间不保留旧任务内容：否则新任务还没读回来时，界面上的按钮仍会操作旧任务。
+        setJob(null);
+      }, [load]);
+
       React.useEffect(() => {
-        jobIdRef.current = jobId;
-      }, [jobId]);
+        if (intent === null) return;
+        if (intent.module === "sequence" && typeof intent.jobId === "string") selectJob(intent.jobId);
+      }, [intent, selectJob]);
 
       React.useEffect(() => {
         void (async () => {
           const list = await refresh();
-          if (list.length > 0) setJobId((current) => current ?? list[0].id);
+          if (list.length > 0 && jobIdRef.current === null) selectJob(list[0].id);
         })();
-      }, [refresh]);
+      }, [refresh, selectJob]);
 
       React.useEffect(() => {
         if (jobId !== null) void load(jobId);
@@ -16550,7 +17025,20 @@
 
       React.useEffect(() => {
         if (!running || jobId === null) return undefined;
-        const timer = setInterval(() => void load(jobId), 5000);
+        let pending = false;
+        const timer = setInterval(() => {
+          if (pending) return;
+          pending = true;
+          void (async () => {
+            try {
+              await load(jobId);
+            } catch {
+              /* load 内部已处理错误；这里只负责复位 pending */
+            } finally {
+              pending = false;
+            }
+          })();
+        }, 5000);
         return () => clearInterval(timer);
       }, [running, jobId, load]);
 
@@ -16559,15 +17047,18 @@
        * 界面据此在对应预览上盖 loading、把按钮变成转圈。
        */
       const run = async (fn, okText = undefined, feedback = undefined) => {
+        const targetId = jobIdRef.current;
         const invoke = async () => {
           try {
             const value = await fn();
             if (okText !== undefined) setNotice({ kind: "ok", text: okText });
-            if (jobId !== null) await load(jobId);
+            // 只刷新「操作前选中的那个任务」。新建 / 删除会在 fn 里切换任务，
+            // 此时交给切换后的 effect 去读新任务；旧闭包里的 id 绝不能覆盖新任务。
+            if (jobIdRef.current === targetId && jobIdRef.current !== null) await load(jobIdRef.current);
             await refresh();
             return value;
           } catch (error) {
-            setNotice({ kind: "error", text: msg(error) });
+            if (jobIdRef.current === targetId) setNotice({ kind: "error", text: msg(error) });
             return undefined;
           }
         };
@@ -16598,20 +17089,33 @@
         await run(async () => {
           const created = await api.createSequenceJob({ name });
           await refresh();
-          setJobId(created.jobId);
+          selectJob(created.jobId);
         }, T("已新建序列帧任务"), { key: K_SEQ_CREATE, label: T("正在新建任务…") });
       };
 
       const saveJob = (patch) => run(() => api.saveSequenceJob({ jobId: job.id, ...patch }), undefined);
 
       const del = async () => {
-        if (job === null) return;
+        if (job === null || job.id !== jobId) return;
         if (typeof window !== "undefined" && !window.confirm(T("删除任务「{n0}」？目录会被整个移除。", { n0: job.name }))) return;
+        const targetId = job.id;
+        // 删除期间先隐藏旧内容并作废在飞的 load，避免旧请求迟到把已删任务重新显示出来。
+        loadState.current.epoch += 1;
+        loadState.current.applied = 0;
+        setJob(null);
         await run(async () => {
-          await api.deleteSequenceJob({ jobId: job.id });
+          try {
+            await api.deleteSequenceJob({ jobId: targetId });
+          } catch (error) {
+            if (jobIdRef.current === targetId) await load(targetId);
+            throw error;
+          }
           const list = await refresh();
-          setJobId(list.length > 0 ? list[0].id : null);
-          if (list.length === 0) setJob(null);
+          if (jobIdRef.current === targetId) {
+            selectJob(list.length > 0 ? list[0].id : null);
+          } else if (list.length === 0) {
+            selectJob(null);
+          }
         }, T("已删除"));
       };
 
@@ -16658,7 +17162,7 @@
             title: T("序列帧任务"),
             items: jobs,
             activeId: jobId,
-            onSelect: setJobId,
+            onSelect: selectJob,
             onCreate: create,
             renderMeta: (item) => T("{n0} {n1} {n2}", { n0: item.videoReady ? T("视频✓") : T("视频·"), n1: item.frameReady ? T("帧✓") : T("帧·"), n2: item.sheetReady ? T("合成✓") : T("合成·") })
           }),
@@ -16673,11 +17177,11 @@
               "div",
               { className: "SPR_toolbar" },
               h(BusyBtn, { onClick: create, primary: true, busy: tasks.has(K_SEQ_CREATE), busyText: T("正在新建…") }, T("新建任务")),
-              job !== null ? h(Btn, { onClick: del, danger: true }, T("删除任务")) : null,
-              job !== null ? h(CopyIdButton, { id: job.id }) : null,
+              job !== null && job.id === jobId ? h(Btn, { onClick: del, danger: true }, T("删除任务")) : null,
+              job !== null && job.id === jobId ? h(CopyIdButton, { id: job.id }) : null,
               h(BusyBadge, { show: tasks.active, text: tasks.firstLabel ?? T("正在调用接口…") })
             ),
-            job === null
+            job === null || job.id !== jobId
               ? h("p", { className: "SPR_empty" }, T("请选择或新建一个序列帧任务"))
               : h(
                   React.Fragment,
@@ -19878,16 +20382,21 @@
        * 摊平提示词 / 网格参数时会被打回原形。判定见 `mergeDrafts`。
        */
       const loadedDrafts = React.useRef({ id: null, prompt: "", suffix: "", settings: {} });
-
-      React.useEffect(() => {
-        if (intent === null) return;
-        if (intent.module === "rig" && typeof intent.jobId === "string") setJobId(intent.jobId);
-        if (typeof intent.stage === "string" && RIG_STAGES.some((entry) => entry.key === intent.stage)) setStage(intent.stage);
-      }, [intent]);
+      /** 当前选中的任务 id（同步更新；异步回调 / 保存回写据此判断是否还是同一个任务）。 */
+      const jobIdRef = React.useRef(null);
+      /**
+       * 任务加载状态：epoch 只在切换 / 删除时自增（旧任务的响应据此丢弃）；
+       * seq 记录请求序号，applied 记录最后应用的响应 —— 同一任务的慢响应
+       * 若晚于更新的响应返回会被丢弃，但若更新响应还没回来仍会先应用，
+       * 不会因为轮询不断 ++ 而永远无法更新。
+       */
+      const loadState = React.useRef({ epoch: 0, seq: 0, applied: 0 });
 
       const stageEntry = job === null ? null : rigStageOf(job, stage);
       const stageBusy = stageEntry !== null && stageEntry.status === "running";
-      const busy = (job !== null && (job.stages ?? []).some((entry) => entry.status === "running")) || tasks.active;
+      const busy =
+        (job !== null && job.id === jobId && (job.stages ?? []).some((entry) => entry.status === "running")) ||
+        tasks.active;
       const keyBusy = (key) => tasks.has(key);
       const PART_K = (name, action) => `rig:${action}:${name}`;
 
@@ -19918,9 +20427,16 @@
 
       const load = React.useCallback(
         async (id) => {
-          if (api === undefined || id === null) return;
+          if (api === undefined || id === null || id === undefined || id !== jobIdRef.current) return;
+          const state = loadState.current;
+          const epoch = state.epoch;
+          const seq = ++state.seq;
           try {
             const next = await api.getRigJob({ jobId: id });
+            if (epoch !== state.epoch || id !== jobIdRef.current) return;
+            if (next === null || next === undefined) return;
+            if (seq < state.applied) return;
+            state.applied = seq;
             // 宿主半区是进程启动时冻结的模块图：如果它还是旧版本，返回的是原始任务
             // 而不是统一视图，界面会以各种「读不到字段」的形式坏掉。与其让用户对着
             // 一个灰按钮猜，不如直说。
@@ -19941,19 +20457,44 @@
             setSettingsDraft((current) => mergeDrafts(current, previous.settings, settings, force));
             setSelected((current) => (current !== null && (next.parts ?? []).some((part) => part.name === current) ? current : null));
           } catch (error) {
+            if (epoch !== state.epoch || id !== jobIdRef.current) return;
+            if (seq !== state.seq) return;
             setNotice({ kind: "error", text: msg(error) });
           }
         },
         [api]
       );
 
+      const selectJob = React.useCallback((id) => {
+        const next = id ?? null;
+        if (next !== null && jobIdRef.current === next) {
+          // 重复选择当前任务（例如上次读取失败）时允许重试。
+          void load(next);
+          return;
+        }
+        if (jobIdRef.current === next) return;
+        jobIdRef.current = next;
+        loadState.current.epoch += 1;
+        loadState.current.applied = 0;
+        setJobId(next);
+        // 切换期间不保留旧任务内容：否则新任务还没读回来时，界面上的按钮仍会操作旧任务。
+        setJob(null);
+        setSelected(null);
+      }, [load]);
+
+      React.useEffect(() => {
+        if (intent === null) return;
+        if (intent.module === "rig" && typeof intent.jobId === "string") selectJob(intent.jobId);
+        if (typeof intent.stage === "string" && RIG_STAGES.some((entry) => entry.key === intent.stage)) setStage(intent.stage);
+      }, [intent, selectJob]);
+
       React.useEffect(() => {
         void (async () => {
           const list = await refresh();
           setLoading(false);
-          if (list.length > 0) setJobId((current) => current ?? list[0].id);
+          if (list.length > 0 && jobIdRef.current === null) selectJob(list[0].id);
         })();
-      }, [refresh]);
+      }, [refresh, selectJob]);
 
       React.useEffect(() => {
         if (jobId !== null) void load(jobId);
@@ -19963,11 +20504,25 @@
         if (jobId === null) return undefined;
         // 有任务在跑，或刚提交完还在「沉降窗口」里，都要继续刷新。
         if (!busy && Date.now() >= settleUntil) return undefined;
-        const timer = setInterval(() => void load(jobId), 2500);
+        let pending = false;
+        const timer = setInterval(() => {
+          if (pending) return;
+          pending = true;
+          void (async () => {
+            try {
+              await load(jobId);
+            } catch {
+              /* load 内部已处理错误；这里只负责复位 pending */
+            } finally {
+              pending = false;
+            }
+          })();
+        }, 2500);
         return () => clearInterval(timer);
       }, [busy, jobId, load, settleUntil]);
 
       const run = async (fn, okText = undefined, feedback = undefined) => {
+        const targetId = jobIdRef.current;
         const invoke = async () => {
           try {
             const value = await fn();
@@ -19975,11 +20530,13 @@
             // 提交成功就开一个沉降窗口：宿主可能还没把任务登记成 `running`
             // （本地任务甚至可能已经跑完），只 load 一次会读到「什么都没发生」。
             setSettleUntil(Date.now() + 6000);
-            if (jobId !== null) await load(jobId);
+            // 只刷新「操作前选中的那个任务」。新建 / 删除会在 fn 里切换任务，
+            // 此时交给切换后的 effect 去读新任务；旧闭包里的 id 绝不能覆盖新任务。
+            if (jobIdRef.current === targetId && jobIdRef.current !== null) await load(jobIdRef.current);
             await refresh();
             return value;
           } catch (error) {
-            setNotice({ kind: "error", text: msg(error) });
+            if (jobIdRef.current === targetId) setNotice({ kind: "error", text: msg(error) });
             return undefined;
           }
         };
@@ -19995,7 +20552,7 @@
           async () => {
             const created = await api.createRigJob({ name });
             await refresh();
-            setJobId(created.jobId);
+            selectJob(created.jobId);
             setStage("parts");
             return created;
           },
@@ -20005,13 +20562,27 @@
       };
 
       const deleteJob = async () => {
-        if (job === null) return;
+        if (job === null || job.id !== jobId) return;
         if (typeof window !== "undefined" && !window.confirm(T("删除任务「{n0}」？产物文件会一并删除。", { n0: job.name }))) return;
+        const targetId = job.id;
+        // 删除期间先隐藏旧内容并作废在飞的 load，避免旧请求迟到把已删任务重新显示出来。
+        loadState.current.epoch += 1;
+        loadState.current.applied = 0;
+        setJob(null);
+        setSelected(null);
         await run(async () => {
-          await api.deleteRigJob({ jobId: job.id });
+          try {
+            await api.deleteRigJob({ jobId: targetId });
+          } catch (error) {
+            if (jobIdRef.current === targetId) await load(targetId);
+            throw error;
+          }
           const list = await refresh();
-          setJobId(list.length > 0 ? list[0].id : null);
-          if (list.length === 0) setJob(null);
+          if (jobIdRef.current === targetId) {
+            selectJob(list.length > 0 ? list[0].id : null);
+          } else if (list.length === 0) {
+            selectJob(null);
+          }
         });
       };
 
@@ -20073,8 +20644,8 @@
         React.Fragment,
         null,
         h(Btn, { onClick: () => void refresh(), disabled: loading || keyBusy(K_RIG_JOB) }, T("刷新列表")),
-        job !== null ? h(Btn, { onClick: () => void renameJob() }, T("重命名")) : null,
-        job !== null ? h(Btn, { onClick: () => void deleteJob(), danger: true }, T("删除任务")) : null,
+        job !== null && job.id === jobId ? h(Btn, { onClick: () => void renameJob() }, T("重命名")) : null,
+        job !== null && job.id === jobId ? h(Btn, { onClick: () => void deleteJob(), danger: true }, T("删除任务")) : null,
         h(BusyBtn, { onClick: () => void createJob(), busy: keyBusy(K_RIG_CREATE), busyText: T("创建中…"), primary: true }, T("新建任务"))
       );
 
@@ -20133,14 +20704,14 @@
                 h("span", { className: "SPR_refRow" }, T("任务")),
                 h(
                   "select",
-                  { className: "SPR_input", style: { width: 260 }, value: jobId ?? "", onChange: (event) => setJobId(event.target.value) },
+                  { className: "SPR_input", style: { width: 260 }, value: jobId ?? "", onChange: (event) => selectJob(event.target.value) },
                   jobs.map((entry) => h("option", { key: entry.id, value: entry.id }, T("{n0}（部件 {n1}）", { n0: entry.name, n1: entry.partCount })))
                 ),
-                job !== null ? h("span", { className: "SPR_badge" }, job.id) : null,
-                job !== null ? h(CopyIdButton, { id: job.id }) : null,
+                job !== null && job.id === jobId ? h("span", { className: "SPR_badge" }, job.id) : null,
+                job !== null && job.id === jobId ? h(CopyIdButton, { id: job.id }) : null,
                 stageBusy ? h(BusyBadge, { show: true, text: T("本阶段进行中…") }) : null
               ),
-              job === null
+              job === null || job.id !== jobId
                 ? null
                 : h(
                     React.Fragment,
@@ -22529,9 +23100,7 @@
      * `mapgeom` / `mapdoc` 的真实现做黄金对照逐点比对 —— 界面复刻的那部分几何
      * 必须有守门的，否则「预览与导出错位」会以静默的方式回来。
      */
-    bundleModule.exports.__test = { StudioPanel, IsoModule, ImageModule, SequenceModule, mergeDrafts, RigSemanticsPanel, MapModule, MusicModule, SfxModule, ISO_pointToCell, ISO_cellCenter, ISO_cellTopLeft, ISO_lineCells, MAP_pointToCell, MAP_cellAnchor, MAP_cellTopLeft, MAP_lineCells, usePendingTasks, LoadingOverlay, MediaBox, BusyBtn, BusyBadge, NumField, ZoomableImage, CSS, subscribeIntent, parseIntents, openStudioIntent, OPEN_QUERY_KEY, StudioGlyph, StudioGlyphIcon, publishHiddenModules, useHiddenModules, visibleModulesOf, normalizeHiddenKeys, ConfigSection, attachSessionBridge, openAssetChat, openMusicChat, buildAssetRequestPrompt, buildIsoAssetRequestPrompt, buildMusicRequestPrompt, buildComposeRequestPrompt, openIsoAssetChat, deriveAssetName, deriveMusicName, ASSET_FRAMES_MIN, ASSET_FRAMES_MAX };
+    bundleModule.exports.__test = { StudioPanel, IsoModule, ImageModule, SequenceModule, RigModule, mergeDrafts, RigSemanticsPanel, MapModule, MusicModule, SfxModule, ProjRow, CopyIdButton, ISO_pointToCell, ISO_cellCenter, ISO_cellTopLeft, ISO_lineCells, MAP_pointToCell, MAP_cellAnchor, MAP_cellTopLeft, MAP_lineCells, usePendingTasks, LoadingOverlay, MediaBox, BusyBtn, BusyBadge, NumField, ZoomableImage, CSS, subscribeIntent, parseIntents, openStudioIntent, OPEN_QUERY_KEY, StudioGlyph, StudioGlyphIcon, publishHiddenModules, useHiddenModules, visibleModulesOf, normalizeHiddenKeys, ConfigSection, attachSessionBridge, openAssetChat, openMusicChat, buildAssetRequestPrompt, buildIsoAssetRequestPrompt, buildMusicRequestPrompt, buildComposeRequestPrompt, openIsoAssetChat, deriveAssetName, deriveMusicName, ASSET_FRAMES_MIN, ASSET_FRAMES_MAX };
     return bundleModule.exports;
   }
 });
-
-

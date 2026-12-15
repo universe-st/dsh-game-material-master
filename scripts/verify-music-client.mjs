@@ -68,6 +68,8 @@ const windowStub = {
   history: { replaceState() {} },
   setTimeout: () => 0,
   clearTimeout() {},
+  setInterval: () => 0,
+  clearInterval() {},
   confirm: () => true,
   addEventListener() {},
   removeEventListener() {}
@@ -402,6 +404,583 @@ check(
   pollBlock.includes("setInterval") && pollBlock.includes("void loadJob(jobId)") && !pollBlock.includes("job?.updatedAt"),
   pollBlock.slice(0, 160)
 );
+
+// ── 行为测试：可控延迟的轮询 / 切换 / 新建 / 侧栏同步 ────────────────────
+section("4c) 行为测试：可控延迟（新建 / 切换 / 轮询 / 侧栏同步）");
+{
+  const deferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const activeIntervals = new Map();
+  let nextIntervalId = 1;
+  windowStub.setInterval = (fn, ms) => {
+    const id = nextIntervalId++;
+    activeIntervals.set(id, { fn, ms });
+    return id;
+  };
+  windowStub.clearInterval = (id) => {
+    activeIntervals.delete(id);
+  };
+  const fireIntervals = () => {
+    for (const entry of [...activeIntervals.values()]) entry.fn();
+  };
+
+  function createHookedReact() {
+    const slots = [];
+    let cursor = 0;
+    let Component = null;
+    let componentProps = null;
+    let tree = null;
+    let mounted = false;
+    let disposed = false;
+    let flushing = false;
+    let renderQueued = false;
+    let pendingEffects = [];
+
+    const sameDeps = (a, b) => {
+      if (a === undefined || b === undefined) return false;
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+      return true;
+    };
+
+    let scheduleRender = () => {};
+    const useEffectImpl = (fn, deps) => {
+      const index = cursor++;
+      let slot = slots[index];
+      if (slot === undefined) {
+        slot = { kind: "effect", deps: undefined, cleanup: undefined };
+        slots[index] = slot;
+      }
+      if (slot.kind !== "effect") throw new Error(`hook 顺序变了：slot ${index} 不是 effect`);
+      if (!sameDeps(slot.deps, deps)) {
+        slot.deps = deps;
+        pendingEffects.push({ fn, slot });
+      }
+    };
+    const react = {
+      Fragment: Symbol.for("react.fragment"),
+      createElement(type, props, ...children) {
+        return { type, props: props ?? {}, children };
+      },
+      useState(initial) {
+        const index = cursor++;
+        let slot = slots[index];
+        if (slot === undefined) {
+          const value = typeof initial === "function" ? initial() : initial;
+          slot = { kind: "state", value, setter: null };
+          slot.setter = (action) => {
+            const prev = slot.value;
+            const next = typeof action === "function" ? action(prev) : action;
+            if (Object.is(prev, next)) return;
+            slot.value = next;
+            scheduleRender();
+          };
+          slots[index] = slot;
+        }
+        if (slot.kind !== "state") throw new Error(`hook 顺序变了：slot ${index} 不是 state`);
+        return [slot.value, slot.setter];
+      },
+      useRef(initial) {
+        const index = cursor++;
+        let slot = slots[index];
+        if (slot === undefined) {
+          slot = { kind: "ref", current: initial };
+          slots[index] = slot;
+        }
+        if (slot.kind !== "ref") throw new Error(`hook 顺序变了：slot ${index} 不是 ref`);
+        return slot;
+      },
+      useCallback(fn, deps) {
+        const index = cursor++;
+        let slot = slots[index];
+        if (slot === undefined || slot.kind !== "callback" || !sameDeps(slot.deps, deps)) {
+          slot = { kind: "callback", deps, value: fn };
+          slots[index] = slot;
+        }
+        return slot.value;
+      },
+      useMemo(fn, deps) {
+        const index = cursor++;
+        let slot = slots[index];
+        if (slot === undefined || slot.kind !== "memo" || !sameDeps(slot.deps, deps)) {
+          slot = { kind: "memo", deps, value: fn() };
+          slots[index] = slot;
+        }
+        return slot.value;
+      },
+      useEffect: useEffectImpl,
+      useLayoutEffect: useEffectImpl,
+      useContext() {
+        return undefined;
+      }
+    };
+
+    const runEffects = (effects) => {
+      for (const entry of effects) {
+        if (disposed) break;
+        if (typeof entry.slot.cleanup === "function") {
+          const cleanup = entry.slot.cleanup;
+          entry.slot.cleanup = undefined;
+          cleanup();
+        }
+        const result = entry.fn();
+        entry.slot.cleanup = typeof result === "function" ? result : undefined;
+      }
+    };
+    const renderOnce = () => {
+      cursor = 0;
+      const effects = [];
+      pendingEffects = effects;
+      tree = Component(componentProps);
+      pendingEffects = [];
+      runEffects(effects);
+    };
+    const flush = () => {
+      if (flushing || disposed) return;
+      flushing = true;
+      try {
+        let guard = 0;
+        while (renderQueued && !disposed) {
+          if (guard++ > 100) throw new Error("渲染次数过多（可能状态死循环）");
+          renderQueued = false;
+          renderOnce();
+        }
+      } finally {
+        flushing = false;
+      }
+    };
+    scheduleRender = () => {
+      if (!mounted || disposed) return;
+      renderQueued = true;
+      if (flushing) return;
+      flush();
+    };
+    const runtime = {
+      mount(comp, props) {
+        Component = comp;
+        componentProps = props;
+        mounted = true;
+        renderQueued = true;
+        flush();
+      },
+      unmount() {
+        if (disposed) return;
+        disposed = true;
+        for (const slot of slots) {
+          if (slot.kind === "effect" && typeof slot.cleanup === "function") {
+            const cleanup = slot.cleanup;
+            slot.cleanup = undefined;
+            cleanup();
+          }
+        }
+      },
+      getTree() {
+        return tree;
+      }
+    };
+    return { react, runtime };
+  }
+
+  const makeBridge = () => {
+    const sessions = {
+      create: async () => "s-behavior",
+      retain: () => ({
+        ready: Promise.resolve(),
+        binding: {
+          session: {
+            beginSubmission: () => ({ requestId: "r-behavior", abandon() {} }),
+            prompt: async () => ({ ok: true })
+          }
+        },
+        release() {}
+      })
+    };
+    const workspace = { openSession() {} };
+    const ctx = {
+      get: (name) => (name === "sessions" ? sessions : name === "uiWorkspace" ? workspace : undefined),
+      inject: (_names, fn) => fn(ctx)
+    };
+    return ctx;
+  };
+
+  const newBehavior = () => {
+    const { react, runtime } = createHookedReact();
+    const behaviorBundle = LOADED[0].factory((name) => {
+      if (name === "react") return react;
+      throw new Error(`未预期的 require(${name})`);
+    });
+    const TB = behaviorBundle.__test;
+    TB.attachSessionBridge(makeBridge());
+    activeIntervals.clear();
+    return { TB, runtime };
+  };
+
+  const makeBehaviorApi = (initialHandlers) => {
+    const calls = [];
+    const state = { handlers: { ...initialHandlers } };
+    const api = new Proxy({}, {
+      get(_target, prop) {
+        const name = String(prop);
+        return (...args) => {
+          calls.push({ name, args });
+          const handler = state.handlers[name];
+          if (typeof handler === "function") return Promise.resolve(handler(...args));
+          return Promise.resolve({});
+        };
+      }
+    });
+    return { api, calls, state };
+  };
+
+  const makeJob = (id, overrides = {}) => ({
+    module: "music",
+    id,
+    name: `任务 ${id}`,
+    assetBase: `/dsh-game-material-master/music-assets/${id}/`,
+    busy: false,
+    workflow: "generate",
+    reviewMode: "auto",
+    createdAt: 1,
+    updatedAt: 1,
+    songsReady: 0,
+    songsTotal: 0,
+    source: { kind: "prompt", prompt: "idea", lyrics: "", note: "", title: "", tags: "", instrumental: false },
+    settings: { engine: "suno", mode: "prompt", model: "chirp-v6" },
+    stages: { generate: { status: "idle" }, edit: { status: "idle" }, export: { status: "idle" } },
+    generations: [],
+    songs: [],
+    versions: [],
+    compositions: [],
+    tools: [],
+    exports: [],
+    log: [],
+    ...overrides
+  });
+  const makeSummary = (id, overrides = {}) => ({
+    id,
+    name: `任务 ${id}`,
+    createdAt: 1,
+    updatedAt: 1,
+    workflow: "generate",
+    songsReady: 0,
+    songsTotal: 0,
+    versions: 0,
+    compositions: 0,
+    engines: [],
+    busy: false,
+    reviewMode: "auto",
+    ...overrides
+  });
+  const clickButtonByText = (tree, text, index = 0) => {
+    const candidates = [...nodes(tree)].filter((node) => typeof node.props?.onClick === "function" && textOf(node) === text);
+    if (candidates.length <= index) throw new Error(`找不到按钮：${text}#${index}`);
+    candidates[index].props.onClick();
+  };
+  const jobRowOf = (tree, id) => [...nodes(tree)].find((node) => node.props?.id === id && typeof node.props?.onSelect === "function");
+  const selectJobRow = (tree, id) => {
+    const row = jobRowOf(tree, id);
+    if (row === undefined) throw new Error(`找不到任务行：${id}`);
+    row.props.onSelect(id);
+  };
+
+  // ① 新建音乐：清掉 jobId、让在途请求失效；旧轮询晚到不能夺回选择。
+  {
+    const { TB, runtime } = newBehavior();
+    const poll = deferred();
+    let jobCalls = 0;
+    const jobA = makeJob("a1", { name: "旧任务", busy: true });
+    const { api } = makeBehaviorApi({
+      getConfig: () => config,
+      listMusicJobs: () => ({ jobs: [makeSummary("a1", { name: "旧任务", busy: true })] }),
+      getMusicJob: () => {
+        jobCalls++;
+        return jobCalls === 1 ? jobA : poll.promise;
+      }
+    });
+    runtime.mount(TB.MusicModule, { api });
+    await settle();
+    selectJobRow(runtime.getTree(), "a1");
+    await settle();
+    check("行为：选中任务后主视图显示任务名", textOf(runtime.getTree()).includes("旧任务"));
+    check("行为：busy 任务注册轮询定时器", activeIntervals.size === 1, `intervals=${activeIntervals.size}`);
+    fireIntervals();
+    clickButtonByText(runtime.getTree(), "新建音乐", 0);
+    await settle();
+    const afterNew = runtime.getTree();
+    check(
+      "行为：新建音乐清掉 jobId 并显示创建卡",
+      byTestId(afterNew, "music-create") !== undefined &&
+        jobRowOf(afterNew, "a1")?.props?.active === false &&
+        !textOf(afterNew).includes("旧任务")
+    );
+    poll.resolve(jobA);
+    await settle();
+    const afterStale = runtime.getTree();
+    check(
+      "行为：旧轮询晚到不能夺回选择",
+      byTestId(afterStale, "music-create") !== undefined &&
+        jobRowOf(afterStale, "a1")?.props?.active === false &&
+        !textOf(afterStale).includes("旧任务")
+    );
+    runtime.unmount();
+  }
+
+  // ② 切换任务时，旧任务的轮询定时器不能抢回选择。
+  {
+    const { TB, runtime } = newBehavior();
+    const switchDeferred = deferred();
+    const stalePoll = deferred();
+    let jobCalls = 0;
+    const jobA = makeJob("a1", { name: "任务 a1", busy: true });
+    const jobB = makeJob("a2", { name: "任务 a2", busy: false });
+    const { api, calls } = makeBehaviorApi({
+      getConfig: () => config,
+      listMusicJobs: () => ({ jobs: [makeSummary("a1", { name: "任务 a1", busy: true }), makeSummary("a2", { name: "任务 a2", busy: false })] }),
+      getMusicJob: ({ jobId }) => {
+        jobCalls++;
+        if (jobId === "a2") return switchDeferred.promise;
+        if (jobCalls === 1) return jobA;
+        return stalePoll.promise;
+      }
+    });
+    runtime.mount(TB.MusicModule, { api });
+    await settle();
+    selectJobRow(runtime.getTree(), "a1");
+    await settle();
+    check("行为：切换前在 a1 并开始轮询", textOf(runtime.getTree()).includes("任务 a1") && activeIntervals.size === 1);
+    selectJobRow(runtime.getTree(), "a2");
+    const callsAfterSelect = calls.length;
+    fireIntervals();
+    switchDeferred.resolve(jobB);
+    await settle();
+    stalePoll.resolve(jobA);
+    await settle();
+    const finalTree = runtime.getTree();
+    const lateA1 = calls.slice(callsAfterSelect).filter((call) => call.name === "getMusicJob" && call.args?.[0]?.jobId === "a1");
+    check("行为：切换任务时旧轮询不再发请求打断", lateA1.length === 0, `late=${lateA1.length}`);
+    check(
+      "行为：切换任务最终停在用户选的任务",
+      textOf(finalTree).includes("任务 a2") &&
+        jobRowOf(finalTree, "a2")?.props?.active === true &&
+        jobRowOf(finalTree, "a1")?.props?.active === false
+    );
+    runtime.unmount();
+  }
+
+  // ③ 生成完成后，轮询回来的 summary 要同步侧栏数字。
+  {
+    const { TB, runtime } = newBehavior();
+    const poll = deferred();
+    let jobCalls = 0;
+    const jobA = makeJob("a1", { name: "任务 a1", busy: true });
+    const done = makeJob("a1", {
+      name: "任务 a1",
+      busy: false,
+      songsReady: 2,
+      songsTotal: 2,
+      songs: [
+        { id: "s1", status: "succeeded", title: "一", engine: "suno", duration: 2 },
+        { id: "s2", status: "succeeded", title: "二", engine: "suno", duration: 2 }
+      ],
+      versions: [{ id: "v1", songId: "s1", label: "裁剪", status: "ready", format: "mp3", duration: 2, file: "versions/v1.mp3" }]
+    });
+    const { api } = makeBehaviorApi({
+      getConfig: () => config,
+      listMusicJobs: () => ({ jobs: [makeSummary("a1", { name: "任务 a1", busy: true })] }),
+      getMusicJob: () => {
+        jobCalls++;
+        return jobCalls === 1 ? jobA : poll.promise;
+      }
+    });
+    runtime.mount(TB.MusicModule, { api });
+    await settle();
+    selectJobRow(runtime.getTree(), "a1");
+    await settle();
+    check(
+      "行为：生成前侧栏显示 0/0 与 0 个版本",
+      jobRowOf(runtime.getTree(), "a1")?.props?.meta === "0/0 首 · 0 个版本",
+      String(jobRowOf(runtime.getTree(), "a1")?.props?.meta)
+    );
+    fireIntervals();
+    poll.resolve(done);
+    await settle();
+    const after = runtime.getTree();
+    check(
+      "行为：轮询拿到生成完成结果后侧栏数字同步",
+      jobRowOf(after, "a1")?.props?.meta === "2/2 首 · 1 个版本",
+      String(jobRowOf(after, "a1")?.props?.meta)
+    );
+    check("行为：任务完成后轮询自动停止", activeIntervals.size === 0, `intervals=${activeIntervals.size}`);
+    runtime.unmount();
+  }
+
+  // ④ 表单新建：旧任务的在途轮询同样不能把选择夺回旧任务。
+  {
+    const { TB, runtime } = newBehavior();
+    const createDeferred = deferred();
+    const poll = deferred();
+    let jobCalls = 0;
+    const jobA = makeJob("a1", { name: "任务 a1", busy: true });
+    const created = makeJob("a2", { name: "新任务", busy: false });
+    const { api, calls } = makeBehaviorApi({
+      getConfig: () => config,
+      listMusicJobs: () => ({ jobs: [makeSummary("a1", { name: "任务 a1", busy: true })] }),
+      getMusicJob: () => {
+        jobCalls++;
+        return jobCalls === 1 ? jobA : poll.promise;
+      },
+      createMusicJob: () => createDeferred.promise
+    });
+    runtime.mount(TB.MusicModule, { api });
+    await settle();
+    selectJobRow(runtime.getTree(), "a1");
+    await settle();
+    clickButtonByText(runtime.getTree(), "新建音乐", 1);
+    await settle();
+    const promptNode = byTestId(runtime.getTree(), "music-prompt");
+    check("行为：任务页「新建音乐」展开创建卡", promptNode !== undefined);
+    promptNode.props.onChange({ target: { value: "新的灵感" } });
+    byTestId(runtime.getTree(), "music-submit").props.onClick();
+    await settle();
+    fireIntervals();
+    createDeferred.resolve(created);
+    await settle();
+    poll.resolve(jobA);
+    await settle();
+    const finalTree = runtime.getTree();
+    check("行为：新建任务确实调用 createMusicJob", calls.some((call) => call.name === "createMusicJob"));
+    check(
+      "行为：表单新建后旧轮询晚到不能夺回选择",
+      textOf(finalTree).includes("新任务") &&
+        jobRowOf(finalTree, "a2")?.props?.active === true &&
+        jobRowOf(finalTree, "a1")?.props?.active === false &&
+        !textOf(finalTree).includes("任务 a1")
+    );
+    runtime.unmount();
+  }
+
+  // ⑤ 同一任务轮询慢于 4 秒：pending 防重叠，不能把成功结果都当作过期丢掉。
+  {
+    const { TB, runtime } = newBehavior();
+    const slow = deferred();
+    let jobCalls = 0;
+    const jobA = makeJob("a1", { name: "任务 a1", busy: true });
+    const done = makeJob("a1", {
+      name: "任务 a1",
+      busy: true,
+      songsReady: 1,
+      songsTotal: 1,
+      songs: [{ id: "s1", status: "succeeded", title: "一", engine: "suno", duration: 2 }]
+    });
+    const { api, calls } = makeBehaviorApi({
+      getConfig: () => config,
+      listMusicJobs: () => ({ jobs: [makeSummary("a1", { name: "任务 a1", busy: true })] }),
+      getMusicJob: () => {
+        jobCalls++;
+        return jobCalls === 1 ? jobA : slow.promise;
+      }
+    });
+    runtime.mount(TB.MusicModule, { api });
+    await settle();
+    selectJobRow(runtime.getTree(), "a1");
+    await settle();
+    fireIntervals();
+    fireIntervals();
+    fireIntervals();
+    const a1Requests = () => calls.filter((call) => call.name === "getMusicJob" && call.args?.[0]?.jobId === "a1");
+    check("行为：慢轮询未返回前定时器不重复发请求", a1Requests().length === 2, `getMusicJob=${a1Requests().length}`);
+    slow.resolve(done);
+    await settle();
+    const after = runtime.getTree();
+    check(
+      "行为：慢轮询结果仍能生效并同步侧栏",
+      jobRowOf(after, "a1")?.props?.meta === "1/1 首 · 0 个版本" && textOf(after).includes("1/1 首就绪 · 0 个版本"),
+      String(jobRowOf(after, "a1")?.props?.meta)
+    );
+    fireIntervals();
+    check("行为：慢轮询返回后定时器可以继续下一轮", a1Requests().length === 3, `getMusicJob=${a1Requests().length}`);
+    runtime.unmount();
+  }
+
+  // ⑥ 切换任务失败：恢复 A 的视图，A 的刷新 / 轮询仍可用。
+  {
+    const { TB, runtime } = newBehavior();
+    const failSwitch = deferred();
+    let a1Calls = 0;
+    const jobA = makeJob("a1", { name: "任务 a1", busy: true });
+    const refreshedA = makeJob("a1", {
+      name: "任务 a1",
+      busy: false,
+      songsReady: 1,
+      songsTotal: 1,
+      songs: [{ id: "s1", status: "succeeded", title: "一", engine: "suno", duration: 2 }]
+    });
+    const { api } = makeBehaviorApi({
+      getConfig: () => config,
+      listMusicJobs: () => ({ jobs: [makeSummary("a1", { name: "任务 a1", busy: true }), makeSummary("a2", { name: "任务 a2", busy: false })] }),
+      getMusicJob: ({ jobId }) => {
+        if (jobId === "a2") return failSwitch.promise;
+        a1Calls++;
+        return a1Calls === 1 ? jobA : refreshedA;
+      }
+    });
+    runtime.mount(TB.MusicModule, { api });
+    await settle();
+    selectJobRow(runtime.getTree(), "a1");
+    await settle();
+    selectJobRow(runtime.getTree(), "a2");
+    failSwitch.reject(new Error("B 加载失败"));
+    await settle();
+    const afterFail = runtime.getTree();
+    check(
+      "行为：切换任务失败后仍停在 A",
+      textOf(afterFail).includes("任务 a1") &&
+        textOf(afterFail).includes("B 加载失败") &&
+        jobRowOf(afterFail, "a1")?.props?.active === true &&
+        jobRowOf(afterFail, "a2")?.props?.active === false
+    );
+    fireIntervals();
+    await settle();
+    const afterResume = runtime.getTree();
+    check(
+      "行为：切换失败后 A 的轮询仍可继续刷新",
+      a1Calls === 2 &&
+        jobRowOf(afterResume, "a1")?.props?.meta === "1/1 首 · 0 个版本" &&
+        activeIntervals.size === 0,
+      `a1Calls=${a1Calls} intervals=${activeIntervals.size}`
+    );
+    runtime.unmount();
+  }
+
+  // ⑦ 已有生成保护：缺 Key / 被 blocker 拦住时绝不创建任务。
+  {
+    const { TB, runtime } = newBehavior();
+    const blockedConfig = { ...config, musicBlocker: "还没配置谱乐 AI Key" };
+    const { api, calls } = makeBehaviorApi({
+      getConfig: () => blockedConfig,
+      listMusicJobs: () => ({ jobs: [] })
+    });
+    runtime.mount(TB.MusicModule, { api });
+    await settle();
+    const promptNode = byTestId(runtime.getTree(), "music-prompt");
+    promptNode.props.onChange({ target: { value: "只想测试拦截" } });
+    byTestId(runtime.getTree(), "music-submit").props.onClick();
+    await settle();
+    check(
+      "行为：缺 Key 时提交被生成保护拦下（不创建任务）",
+      calls.every((call) => call.name !== "createMusicJob") && textOf(runtime.getTree()).includes("还没配置谱乐 AI Key")
+    );
+    runtime.unmount();
+  }
+}
 
 // ── 功能管理 ────────────────────────────────────────────────────────────
 section("5) 功能管理");

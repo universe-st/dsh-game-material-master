@@ -342,9 +342,9 @@ const api = new Proxy(
  * 本地却什么都看不出来。数字变了就说明 Hook 顺序改了，必须同步这里的槽位。
  */
 const EXPECTED_HOOKS = {
-  StudioPanel: 21,
-  ImageModule: 17,
-  SequenceModule: 17
+  StudioPanel: 22,
+  ImageModule: 19,
+  SequenceModule: 18
 };
 
 /**
@@ -358,7 +358,8 @@ const EXPECTED_HOOKS = {
  *   14 fileInputRef(useRef) / 15 usePendingTasks 的 map / 16·17 usePendingTasks 内部两个 ref /
  *   18 useStudioIntent（深链接意图；null = 没有待处理的链接）/
  *   19 useHiddenModules（被隐藏的功能模块 key 数组；[] = 五个全可见）/
- *   20 loadedPrompts(useRef，上次从宿主读到的提示词；不读槽位)
+ *   20 loadedPrompts(useRef，上次从宿主读到的提示词；不读槽位)/
+ *   21 loadGuard(useRef，当前选中项目 + 加载序号；不读槽位)
  *
  * ⚠️ 槽位是**稀疏**的：下标 18 之前的几个 `undefined` 会让桩回落到 Hook 的初始值，
  * 所以新加的 Hook 必须显式写它的下标——顺手 append 到数组末尾会落到 ref 槽上，
@@ -926,13 +927,17 @@ function makeSequenceJob(overrides = {}) {
 /**
  * 渲染模块②/③。
  *
- * ImageModule 的 useState 顺序：
+ * ImageModule 的 useState / useRef 顺序（数字是 Hook 下标，顺序不能错）：
  *   0 useLocaleTick（语言切换计数器）/ 1 jobs / 2 jobId / 3 job / 4 notice /
  *   5 uploading / 6 promptDraft / 7 suffixDraft /
- *   8 settingsDraft / 9 keyingDraft / 10 useGlobalConfig /
- *   11 usePendingTasks.map / 12 useStudioIntent（深链接意图）/
- *   13 loadedDrafts(useRef，上次从宿主读到的草稿；不读槽位)
- * SequenceModule 的顺序与之完全相同（它另有自己的 jobIdRef，排在这个 ref 之前）。
+ *   8 settingsDraft / 9 keyingDraft / 10 useGlobalConfig（useState）/
+ *   11 usePendingTasks.map（useState）/ 12·13 usePendingTasks 内部两个 ref /
+ *   14 useStudioIntent（useState，深链接意图）/
+ *   15 loadedDrafts(useRef，上次从宿主读到的草稿；不读槽位)/
+ *   16 imageSaveQueue(useRef，仅 Image)/ 17 jobIdRef(useRef)/
+ *   18 loadState(useRef，加载 epoch/seq/applied)
+ * SequenceModule 是同样顺序，没有 16 的 imageSaveQueue，所以共 18 个 Hook。
+ * 这里只给 useState 槽位喂值；ref 槽位不读值，但同样占下标。
  */
 function renderModule(component, job, tasks) {
   const base = [
@@ -947,7 +952,7 @@ function renderModule(component, job, tasks) {
     { ...(job.settings ?? {}) },
     { ...(job.keying ?? {}) }
   ];
-  HOOK.slots = [...base, undefined, tasks.map, null];
+  HOOK.slots = [...base, undefined, tasks.map, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
   HOOK.cursor = 0;
   const tree = component({ api });
   return { tree, overflow: false, hooks: HOOK.cursor };
@@ -1577,7 +1582,7 @@ section("图片提示词保存与生成时序");
     getImageJob: async () => job,
     listImageJobs: async () => ({ jobs: [job] })
   };
-  HOOK.slots = [0, [job], job.id, job, null, false, "latest typed prompt", "", {...job.settings}, {...job.keying}, undefined, {}, null];
+  HOOK.slots = [0, [job], job.id, job, null, false, "latest typed prompt", "", {...job.settings}, {...job.keying}, undefined, {}, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
   HOOK.cursor = 0;
   const tree = ImageModule({ api: apiQueued });
   const prompt = byTag(tree, "textarea").find(node => node.props.placeholder === "描述你要生成的图片…");
@@ -1590,6 +1595,51 @@ section("图片提示词保存与生成时序");
   releaseFirst();
   await generated;
   check("所有保存完成后才使用最新提示词生成", calls.map(x=>x.type).join(",") === "save,save,generate" && calls.at(-1).prompt === "latest typed prompt", JSON.stringify(calls));
+}
+
+section("项目 / 任务行：选择与复制是两个独立键盘可达的原生按钮");
+{
+  const { ProjRow } = bundle.__test ?? {};
+  check("产物暴露可复用行组件 ProjRow", typeof ProjRow === "function", typeof ProjRow);
+  if (typeof ProjRow === "function") {
+    const longName = "一个非常非常长的项目名称，用来验证省略号和完整名称提示不被挤掉 Alpha";
+    const picked = [];
+    const row = ProjRow({
+      id: "proj-123",
+      name: longName,
+      meta: "图 1/8 · 视频 2/8 · 帧 3/8",
+      active: true,
+      onSelect: (id) => picked.push(id)
+    });
+    check("行外层不是 button（避免嵌套按钮）", row.type !== "button");
+    check("行外层带 SPR_projRow / SPR_projItem 与选中态", String(row.props?.className ?? "").includes("SPR_projRow") && String(row.props?.className ?? "").includes("SPR_projItem") && row.props?.["data-active"] === "true", String(row.props?.className ?? ""));
+    const buttons = collect(row, (node) => node.type === "button");
+    check("行里恰好两个原生按钮（选择 + 复制）", buttons.length === 2 && buttons.every((node) => node.props?.type === "button"), `${buttons.length} 个`);
+    check("没有 role=button 的 span 替身", collect(row, (node) => node.props?.role === "button").length === 0);
+    const [selectButton, copyButton] = buttons;
+    check("选择按钮是独立主区域且带完整名称 title", selectButton?.props?.className === "SPR_projRowMain" && selectButton?.props?.title === longName);
+    check("选中项用 aria-current 标识", selectButton?.props?.["aria-current"] === "true");
+    selectButton?.props?.onClick?.();
+    check("点选择按钮触发选择", picked.join(",") === "proj-123", picked.join(","));
+    const nameNode = collect(row, (node) => node.props?.className === "SPR_projName")[0];
+    check("长名称可截断且 title 给完整名称", nameNode !== undefined && nameNode.props?.title === longName && textOf(nameNode) === longName);
+    const metaNode = collect(row, (node) => node.props?.className === "SPR_projMeta")[0];
+    check("元数据在名称下方独立层次", metaNode !== undefined && textOf(metaNode) === "图 1/8 · 视频 2/8 · 帧 3/8");
+    check("复制按钮是原生 button 且文案带具体 ID", copyButton?.props?.type === "button" && String(copyButton?.props?.["aria-label"] ?? "").includes("proj-123") && String(copyButton?.props?.title ?? "").includes("proj-123"), String(copyButton?.props?.["aria-label"] ?? ""));
+    check("复制按钮与选择按钮的事件互相独立", copyButton?.props?.onClick !== selectButton?.props?.onClick && selectButton?.props?.onClick !== undefined);
+    check("复制按钮不在选择按钮内部（无嵌套）", selectButton !== undefined && collect({ type: "div", props: {}, children: selectButton.children }, (node) => node.type === "button").length === 0);
+
+    const idle = ProjRow({ id: "p2", name: "未选中", meta: null, active: false, onSelect: () => {} });
+    const idleSelect = collect(idle, (node) => node.type === "button" && node.props?.className === "SPR_projRowMain")[0];
+    check("未选中行不设 aria-current、外层 data-active=false", idleSelect?.props?.["aria-current"] === undefined && idle.props?.["data-active"] === "false");
+
+    const menuRow = ProjRow({ id: "m1", name: "菜单项", active: true, className: "SPR_mapEdMenuItem", onSelect: () => {} });
+    check("行组件可复用于地图切换菜单且仍是两个按钮", String(menuRow.props?.className ?? "").includes("SPR_mapEdMenuItem") && collect(menuRow, (node) => node.type === "button").length === 2);
+  }
+
+  // 音效侧栏元信息以前是裸模板串（切英文后「3 条」仍是中文）；现在必须走 T()。
+  check("音效侧栏计数走词条表（英文能翻）", source.includes('T("{n0} 条音效"') && source.includes('T("最近 {n0}s"'));
+  check("不再有未翻译的条数模板", !source.includes("${entry.takes ?? 0} 条"));
 }
 
 report();

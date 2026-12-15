@@ -942,8 +942,9 @@ try {
   /**
    * 收集元素。
    *
-   * ⚠️ 只展开 `Btn`（无状态）：在面板的 hook 存储里调用带 Hook 的组件会把槽位读串，
-   * 表现是后面每个断言都莫名其妙地错位。
+   * ⚠️ 只展开 `Btn` 与 `ProjRow`（无状态）：在面板的 hook 存储里调用带 Hook 的组件会把槽位读串，
+   * 表现是后面每个断言都莫名其妙地错位。`ProjRow` 本身不调 Hook（复制按钮是它的子元素、
+   * 这里不会展开），展开后才能看到行内真实的选择按钮。
    */
   function collect(node, predicate, out = [], seen = new Set()) {
     if (node === null || node === undefined || typeof node !== "object") return out;
@@ -953,7 +954,7 @@ try {
     }
     if (seen.has(node)) return out;
     seen.add(node);
-    if (typeof node.type === "function" && node.type.name === "Btn") {
+    if (typeof node.type === "function" && (node.type.name === "Btn" || node.type.name === "ProjRow")) {
       collect(node.type(node.props), predicate, out, seen);
       return out;
     }
@@ -962,6 +963,17 @@ try {
     return out;
   }
   const byClass = (tree, className) => collect(tree, (node) => typeof node.props?.className === "string" && node.props.className.split(" ").includes(className));
+  /**
+   * 菜单里的项目切换行：真实点击行内的选择按钮 `SPR_projRowMain`。
+   * 外层 `SPR_mapEdMenuItem` 现在是不可聚焦的容器（选择与复制是同级原生按钮），
+   * 不该再点外层容器的 `onClick`。
+   */
+  const menuProjectSelect = (root, name) => {
+    const row = byClass(root, "SPR_mapEdMenuItem").find((node) => textOf(node) === name);
+    return row === undefined
+      ? undefined
+      : collect(row, (node) => typeof node.props?.className === "string" && node.props.className.split(" ").includes("SPR_projRowMain"))[0];
+  };
   /**
    * 重新挂载面板，直到**视图真的加载出来**为止（最多 3 次）。
    *
@@ -2388,6 +2400,13 @@ try {
     collect(tree, (node) => node.props?.["data-testid"] === "map-name-input")[0].props.onKeyDown({ key: "Enter", preventDefault() {} });
     tree = await renderTree(() => MapModule({ api }));
     check("回车确认后对话框关掉", byClass(tree, "SPR_mapEdDlg").length === 0);
+    // 新建是异步链路（创建 → 装两层 → 刷新列表 → 读视图）；只渲染固定一轮时，
+    // 状态回填偶尔还没落地。这里按真实标题等待更新，最多 40 轮，避免偶发首轮失败。
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      tree = await renderTree(() => MapModule({ api }));
+      if (textOf(byClass(tree, "SPR_mapEdProj")[0] ?? null).includes("自检建的项目")) break;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
     check("项目真的建出来了，并且已经切过去", textOf(byClass(tree, "SPR_mapEdProj")[0] ?? null).includes("自检建的项目"), textOf(byClass(tree, "SPR_mapEdProj")[0] ?? null));
     const built = await G.listMapProjects();
     check("宿主侧确实多出这个名字的项目", built.some((item) => item.name === "自检建的项目"), built.map((item) => item.name).join(" / "));
@@ -2427,7 +2446,8 @@ try {
        */
       for (let attempt = 0; attempt < 6; attempt++) {
         if (textOf(byClass(tree, "SPR_mapEdProj")[0] ?? null).includes("自检建的项目")) break;
-        (await ensureMenu()).find((node) => textOf(node) === "自检建的项目")?.props.onClick();
+        await ensureMenu();
+        menuProjectSelect(tree, "自检建的项目")?.props.onClick();
         await tickTimers();
         tree = await renderTree(() => MapModule({ api }));
       }
@@ -2503,7 +2523,7 @@ try {
       byClass(tree, "SPR_mapEdProj")[0].props.onClick();
       tree = await renderTree(() => MapModule({ api }));
     }
-    byClass(tree, "SPR_mapEdMenuItem").find((node) => textOf(node) === mainName17).props.onClick();
+    menuProjectSelect(tree, mainName17).props.onClick();
     tree = await renderTree(() => MapModule({ api }));
     byClass(tree, "SPR_mapEdTile")[0].props.onClick({ shiftKey: false });
     tree = await renderTree(() => MapModule({ api }));
@@ -2588,7 +2608,7 @@ try {
       byClass(tree, "SPR_mapEdProj")[0].props.onClick();
       tree = await renderTree(() => MapModule({ api }));
     }
-    byClass(tree, "SPR_mapEdMenuItem").find((node) => textOf(node) === mainName18).props.onClick();
+    menuProjectSelect(tree, mainName18).props.onClick();
     tree = await renderTree(() => MapModule({ api }));
     /**
      * ⚠️ `NumField` 自带 hook，harness 的 `collect` **不能**展开它（会多吃 hook 槽位），
@@ -2815,7 +2835,7 @@ try {
       byClass(tree, "SPR_mapEdProj")[0].props.onClick();
       tree = await renderTree(() => MapModule({ api }));
     }
-    const mainItem19 = byClass(tree, "SPR_mapEdMenuItem").find((node) => textOf(node) === mainName19);
+    const mainItem19 = menuProjectSelect(tree, mainName19);
     if (mainItem19 !== undefined) {
       mainItem19.props.onClick();
       tree = await renderTree(() => MapModule({ api }));
@@ -4007,4 +4027,3 @@ if (failures.length > 0) {
   for (const failure of failures) console.log(`  ✗ ${failure}`);
   process.exit(1);
 }
-
