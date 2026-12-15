@@ -10,6 +10,13 @@
 [![npm](https://img.shields.io/npm/v/dsh-game-material-master?color=blue)](https://www.npmjs.com/package/dsh-game-material-master)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+> **🆕 0.13.0 更新 · 八个工作台，找素材和改素材更方便**
+>
+> - 顶部导航改用紧凑图标。项目和任务按最近修改排序，可按名称或 ID 搜索，支持缩略图、状态和独立复制按钮。改进键盘焦点、空状态、上传与加载反馈。
+> - 图片画廊支持透明棋盘格、原比例放大、方向键切图和快捷下载。提示词有字数与保存状态，高级参数可折叠。**重做第 3 张只提交第 3 张**，不再连带生成前两张。生成仍会计费。
+> - 两套地图编辑器改用冷灰工具区和高亮选中框。音乐支持常驻播放栏、双色波形与版本试听，音效可看波形、跳转和逐条对比试听。
+> - 修复新建、删除或切换任务时旧请求抢回选择、慢轮询停滞、音效保存覆盖新输入和音乐计数滞后等问题。**升级后重启 DSH**，以加载列表预览和单张重试支持。
+
 > **🆕 0.12.2 更新**：**去掉 `engines.dsh` 的上界**，只声明 `>=0.2.0-rc.2` —— 以后 DSH 升级不会被版本门禁
 > 挡在门外（0.12.0 就是被 `<0.3.0-0` 误判成不兼容、整个插件都不加载）。代价是真不兼容的新版本会「半挂载」
 > 而不是被干净拒绝，所以升级大版本后建议重启看一眼面板。
@@ -361,7 +368,7 @@ dsh plugin --profile web add /path/to/dsh-game-material-master
 ```
 
 包已发布到 npm：[dsh-game-material-master](https://www.npmjs.com/package/dsh-game-material-master)
-（当前 `0.12.2`，`latest`）。本包没有运行时依赖，`dsh plugin add` 拉下来即可用。
+（当前 `0.13.0`，`latest`）。本包没有运行时依赖，`dsh plugin add` 拉下来即可用。
 
 **DSH 版本**：`>=0.2.0-rc.2`（只限下限，不设上界）（`package.json` 的 `engines.dsh`；DSH 0.2.1 起插件管理器优先按它判断兼容性）。
 Web 部署用 `--public-url https://host/prefix/` 时，深链接与产物地址会跟着补路径前缀。

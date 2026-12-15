@@ -12,6 +12,13 @@ third-party service.
 [![npm](https://img.shields.io/npm/v/dsh-game-material-master?color=blue)](https://www.npmjs.com/package/dsh-game-material-master)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+> **🆕 0.13.0 update · Find and edit assets across all eight workspaces**
+>
+> - Compact navigation, recent-first lists, name or ID search, thumbnails, status indicators and separate copy buttons. Clearer keyboard focus, empty states, uploads and loading feedback.
+> - Preview images at their original aspect ratio, inspect transparency, use arrow keys in the gallery and download directly. Prompts show character counts and save status. Advanced settings collapse. **Retrying image 3 submits only image 3**, avoiding extra paid requests for images 1 and 2. Generation still incurs charges.
+> - Both map editors use a dark slate tool palette with highlighted selections. Music gains a persistent player, progress waveforms and version previews. Compare sound effects one at a time and seek on the waveform.
+> - Fixed stale responses after creating, deleting or switching jobs, stalled polling, lost edits during sound effect saves and stale song counts. **Restart DSH after upgrading** to load the new list previews and single-image retry support.
+
 > **🆕 0.12.2 update**: the `engines.dsh` **upper bound is gone** — the plugin now declares only `>=0.2.0-rc.2`,
 > so a DSH upgrade no longer gets blocked by the version gate (0.12.0 was rejected outright by `<0.3.0-0`).
 > The trade-off: a genuinely incompatible release now half-mounts instead of being cleanly refused, so glance at
@@ -434,7 +441,7 @@ dsh plugin --profile web add /path/to/dsh-game-material-master
 ```
 
 The package is published to npm: [dsh-game-material-master](https://www.npmjs.com/package/dsh-game-material-master)
-(currently `0.12.2`, `latest`). It has no runtime dependencies, so `dsh plugin add` is all you need.
+(currently `0.13.0`, `latest`). It has no runtime dependencies, so `dsh plugin add` is all you need.
 
 **DSH version**: `>=0.2.0-rc.2` (lower bound only, no upper bound) (the `engines.dsh` field; since DSH 0.2.1 the plugin manager checks it first).
 When a Web deployment uses `--public-url https://host/prefix/`, deep links and asset URLs include that path prefix.
