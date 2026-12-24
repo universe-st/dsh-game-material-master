@@ -19,14 +19,19 @@
 import { assertToapisReady, assertToapisModel, submitToapisVideo, queryToapisVideo, downloadToapis } from "./toapis.js";
 import type { Config } from "./config.js";
 import {
+  collectComfyPlaceholders,
   fetchComfyObjectInfo,
   normalizeComfyCookies,
   parseComfyWorkflow,
   prepareComfyWorkflow,
   queryComfyVideo,
+  substituteComfyPlaceholders,
   submitComfyVideo,
+  unresolvedPlaceholdersMessage,
   uploadComfyImage,
-  type ComfyInjectionInput
+  validateComfyWorkflowText,
+  type ComfyInjectionInput,
+  type ComfyWorkflow
 } from "./comfy.js";
 import { downloadVideo, queryVideo, retrieveFile, submitVideo } from "./minimax.js";
 import type { VideoBackend } from "./store.js";
@@ -121,11 +126,40 @@ async function submitViaComfy(config: Config, request: VideoSubmitRequest): Prom
   }
   const parsed = parseComfyWorkflow(config.comfyWorkflow);
   if (parsed.ok === false) throw new Error(`ComfyUI 工作流无法解析：${parsed.error}`);
+  const checked = validateComfyWorkflowText(config.comfyWorkflow, "video");
+  if (checked.ok === false) throw new Error(`ComfyUI 工作流无法使用：${checked.error}`);
 
   const client = { baseUrl: config.comfyBaseUrl, timeoutMs: config.comfyTimeoutMs, cookies: config.comfyCookies };
   const firstImageName = await uploadComfyImage(client, request.firstFrameImage);
   const lastImageName =
     request.lastFrameImage === undefined ? undefined : await uploadComfyImage(client, request.lastFrameImage);
+
+  /**
+   * 工作流里写 `{{prompt}}` / `{{width}}` / `{{image}}` 这类占位符时先按 JSON 树替换
+   * （与自定义生图那套占位符同一实现）；没写占位符的工作流照旧走下面的自动探测注入。
+   * 两套可以共存：占位符只用把值写进用户指定的位置，其余输入仍由探测补齐。
+   */
+  const seed = config.comfySeed > 0 ? config.comfySeed : randomSeed();
+  const usedPlaceholders = new Set<string>();
+  const substituted = substituteComfyPlaceholders(
+    parsed.workflow,
+    {
+      prompt: request.prompt,
+      width: config.comfyWidth > 0 ? config.comfyWidth : undefined,
+      height: config.comfyHeight > 0 ? config.comfyHeight : undefined,
+      seconds: config.comfySeconds > 0 ? config.comfySeconds : undefined,
+      seed,
+      image: firstImageName,
+      image1: firstImageName,
+      first: firstImageName,
+      first_frame: firstImageName,
+      last: lastImageName,
+      last_frame: lastImageName
+    },
+    usedPlaceholders
+  ) as ComfyWorkflow;
+  const unresolved = collectComfyPlaceholders(substituted);
+  if (unresolved.length > 0) throw new Error(unresolvedPlaceholdersMessage(unresolved, "video"));
 
   // 0 一律当「没填」：尺寸 / 时长用工作流里的原值，种子每次随机（固定种子要显式填）。
   // 读一次节点定义：工作流里**没连**的 optional IMAGE 输入（例如 FreeVideoMedia.first）
@@ -133,27 +167,30 @@ async function submitViaComfy(config: Config, request: VideoSubmitRequest): Prom
   // 查不到（ComfyUI 半途挂了之类）就按「没有额外信息」继续——上面的上传已经验证过连通性。
   const info = await fetchComfyObjectInfo(
     client,
-    Object.keys(parsed.workflow).map((id) => parsed.workflow[id]?.class_type ?? "")
+    Object.keys(substituted).map((id) => substituted[id]?.class_type ?? "")
   ).catch(() => undefined);
 
+  const usedFirstPlaceholder = ["image", "image1", "first", "first_frame"].some((name) => usedPlaceholders.has(name));
+  const usedLastPlaceholder = ["last", "last_frame"].some((name) => usedPlaceholders.has(name));
   const injection: ComfyInjectionInput = {
-    prompt: request.prompt,
+    prompt: usedPlaceholders.has("prompt") ? undefined : request.prompt,
     firstImageName,
-    lastImageName,
+    firstImageInPlaceholder: usedFirstPlaceholder,
+    lastImageName: usedLastPlaceholder ? undefined : lastImageName,
     width: config.comfyWidth > 0 ? config.comfyWidth : undefined,
     height: config.comfyHeight > 0 ? config.comfyHeight : undefined,
     seconds: config.comfySeconds > 0 ? config.comfySeconds : undefined,
-    seed: config.comfySeed > 0 ? config.comfySeed : randomSeed()
+    seed
   };
   const prepared = prepareComfyWorkflow({
-    workflow: parsed.workflow,
+    workflow: substituted,
     overrides: { prompt: config.comfyPromptTarget, first: config.comfyFirstFrameTarget },
     info,
     ...injection
   });
 
   // 尾帧图上传了却没人接收，说明注入点是错的：静默丢掉会让用户以为「用了尾帧」。
-  if (lastImageName !== undefined && prepared.bindings.last === undefined) {
+  if (lastImageName !== undefined && !usedLastPlaceholder && prepared.bindings.last === undefined) {
     throw new Error("工作流里没有可以接收尾帧图的位置：请去掉尾帧，或用「尾帧输入」指定节点与输入名");
   }
 

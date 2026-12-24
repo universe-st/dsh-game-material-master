@@ -336,6 +336,130 @@ section("4) ComfyUI 协议：上传参考图 → 提交工作流 → 轮询 → 
   const nodes = jsonOf(pathHits("/prompt")[0]).prompt;
   check("提示词里的引号 / 换行不会破坏工作流 JSON", nodes["1"].inputs.text === tricky, JSON.stringify(nodes["1"].inputs.text));
 }
+{
+  // ComfyUI 界面格式（nodes + links）也能直接跑：以前这里只认 API 格式，
+  // 用户每次换工作流都得先手动转格式（群友反馈「对 JSON 格式特别敏感」）。
+  received.length = 0;
+  comfyHistoryCalls = 0;
+  const uiWorkflow = JSON.stringify({
+    nodes: [
+      {
+        id: 1,
+        type: "CLIPTextEncode",
+        mode: 0,
+        inputs: [{ name: "text", type: "STRING", widget: { name: "text" } }],
+        widgets_values: ["{{prompt}}"]
+      },
+      {
+        id: 2,
+        type: "EmptyLatentImage",
+        mode: 0,
+        inputs: [
+          { name: "width", type: "INT", widget: { name: "width" } },
+          { name: "height", type: "INT", widget: { name: "height" } }
+        ],
+        widgets_values: [512, 512]
+      }
+    ],
+    links: []
+  });
+  await generateCustomImage({ ...base, protocol: "comfyui", baseUrl: ORIGIN, apiKey: "", model: "", prompt: "界面格式提示词", images: [], workflow: uiWorkflow });
+  const submitted = jsonOf(pathHits("/prompt")[0]).prompt;
+  check(
+    "界面格式工作流自动转成 API 格式后提交（占位符照样替换）",
+    submitted["1"]?.class_type === "CLIPTextEncode" &&
+      submitted["1"].inputs.text === "界面格式提示词" &&
+      submitted["2"].class_type === "EmptyLatentImage" &&
+      submitted["2"].inputs.width === 1024 &&
+      submitted["2"].inputs.height === 768,
+    JSON.stringify(submitted).slice(0, 140)
+  );
+}
+{
+  // 老版界面格式导出里 widget 不在 inputs 数组里，自动转换猜不到名字 ——
+  // 必须在提交前明确报错，不能等 ComfyUI 400。
+  received.length = 0;
+  let message = "";
+  try {
+    await generateCustomImage({
+      ...base,
+      protocol: "comfyui",
+      baseUrl: ORIGIN,
+      apiKey: "",
+      model: "",
+      images: [],
+      workflow: JSON.stringify({ nodes: [{ id: 1, type: "CheckpointLoaderSimple", inputs: [], widgets_values: ["sd.safetensors"] }], links: [] })
+    });
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  check("老版界面格式丢控件值时明确要求改用「导出（API）」", /控件值/.test(message) && /导出（API）/.test(message) && pathHits("/prompt").length === 0, message.slice(0, 90));
+}
+{
+  // 没有参考图却写了 {{image}}：以前会把字面量发给 ComfyUI，报一句看不懂的
+  // Invalid image file；现在直接说清「缺参考图」。
+  received.length = 0;
+  let message = "";
+  try {
+    await generateCustomImage({
+      ...base,
+      protocol: "comfyui",
+      baseUrl: ORIGIN,
+      apiKey: "",
+      model: "",
+      images: [],
+      workflow: JSON.stringify({ "1": { class_type: "LoadImage", inputs: { image: "{{image}}" } } })
+    });
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  check(
+    "没有参考图时 {{image}} 占位符提前报错（不把字面量发给 ComfyUI）",
+    /未替换的占位符/.test(message) && /\{\{image\}\}/.test(message) && /参考图/.test(message) && pathHits("/prompt").length === 0 && pathHits("/upload/image").length === 0,
+    message.slice(0, 110)
+  );
+}
+{
+  // 不认识的占位符（拼错 / 用了别的模板）不能原样发给 ComfyUI。
+  received.length = 0;
+  let message = "";
+  try {
+    await generateCustomImage({
+      ...base,
+      protocol: "comfyui",
+      baseUrl: ORIGIN,
+      apiKey: "",
+      model: "",
+      images: [],
+      workflow: JSON.stringify({ "1": { class_type: "CLIPTextEncode", inputs: { text: "{{style}}" } } })
+    });
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  check("未替换 / 拼错的占位符在提交前报错", /未替换的占位符/.test(message) && /\{\{style\}\}/.test(message) && pathHits("/prompt").length === 0, message.slice(0, 100));
+}
+{
+  // 「测试连接」本身没有参考图：工作流里用了 {{image}} 时自动带一张测试参考图上传，
+  // 否则带参考图的工作流连测试都过不了。
+  await saveConfig({
+    customProtocol: "comfyui",
+    customBaseUrl: ORIGIN,
+    customWorkflow: JSON.stringify({
+      "1": { class_type: "LoadImage", inputs: { image: "{{image}}" } },
+      "2": { class_type: "CLIPTextEncode", inputs: { text: "{{prompt}}" } }
+    })
+  });
+  received.length = 0;
+  comfyHistoryCalls = 0;
+  const { testCustomImage } = await import("../lib/imageprovider.js");
+  const tested = await testCustomImage();
+  const nodes = jsonOf(pathHits("/prompt")[0]).prompt;
+  check(
+    "测试连接遇到 {{image}} 会自带测试参考图并上传",
+    tested.ok === true && pathHits("/upload/image").length === 1 && nodes["1"].inputs.image === "sub/gmm-uploaded.png" && nodes["2"].inputs.text.includes("绿色背景"),
+    JSON.stringify(nodes["1"].inputs.image)
+  );
+}
 
 // ══ 5. 错误信息 ═════════════════════════════════════════════════════════
 section("5) 错误信息（要能直接告诉用户改哪里）");

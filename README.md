@@ -10,6 +10,12 @@
 [![npm](https://img.shields.io/npm/v/dsh-game-material-master?color=blue)](https://www.npmjs.com/package/dsh-game-material-master)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+> **🆕 0.13.1 更新 · 眼神提示词 + ComfyUI 工作流直接收**
+>
+> - 转圈 / 行走 / 八方向默认提示词中英同步补上**眼神与视线约束**（眼睛始终朝向角色自身正前方、不斜视不乱瞄，除正面外不看镜头；西南 / 东南另写明沿行进方向看画面左下 / 右下）。老项目仍是旧默认值的提示词读取时自动升级，手改过的保留。
+> - 自定义生图的 ComfyUI 工作流现在**界面格式（`nodes` / `links`）和 API 格式都收**，自动转成 API 格式；保存前本地校验 JSON、转换结果与占位符名字，老版导出丢控件值时明确要求改用「导出（API）」。
+> - 生图工作流里没给值的 `{{image}}` 等占位符不再原样发给 ComfyUI；「测试连接」遇到 `{{image}}` 会自带测试参考图。视频工作流也支持 `{{prompt}}` `{{width}}` `{{height}}` `{{seconds}}` `{{seed}}` `{{image}}` / `{{first}}` `{{last}}` 占位符，没写占位符则照旧自动探测注入点。**升级后重启 DSH**。
+
 > **🆕 0.13.0 更新 · 八个工作台，找素材和改素材更方便**
 >
 > - 顶部导航改用紧凑图标。项目和任务按最近修改排序，可按名称或 ID 搜索，支持缩略图、状态和独立复制按钮。改进键盘焦点、空状态、上传与加载反馈。
@@ -182,6 +188,11 @@ flowchart LR
 
 **转圈截帧（默认）**：一段「原地匀速转一整圈」的绿幕视频，按时间轴截出八个方向；
 轴上八个圆圈就是各自的截帧位置，拖着改，松手即时重切（本机、免费）。
+
+内置默认提示词（转圈视频、行走视频与八个方向的生图提示词，中英同步）都写明了**视线与眼神约束**：
+眼睛始终看向角色自身的正前方、与头部和行进方向一致，不斜视、不左右乱瞄，除正面方向外不看镜头；
+西南 / 东南两个四分之三正面的方向还单独写明了视线看向画面左下 / 右下。
+老项目里仍是旧默认值的提示词会在读取时自动升级，用户手改过的提示词一个字不动。
 
 ![转圈截帧](https://raw.githubusercontent.com/universe-st/dsh-game-material-master/main/docs/images/gmm-01b-sprite-turn.png)
 
@@ -368,7 +379,7 @@ dsh plugin --profile web add /path/to/dsh-game-material-master
 ```
 
 包已发布到 npm：[dsh-game-material-master](https://www.npmjs.com/package/dsh-game-material-master)
-（当前 `0.13.0`，`latest`）。本包没有运行时依赖，`dsh plugin add` 拉下来即可用。
+（当前 `0.13.1`，`latest`）。本包没有运行时依赖，`dsh plugin add` 拉下来即可用。
 
 **DSH 版本**：`>=0.2.0-rc.2`（只限下限，不设上界）（`package.json` 的 `engines.dsh`；DSH 0.2.1 起插件管理器优先按它判断兼容性）。
 Web 部署用 `--public-url https://host/prefix/` 时，深链接与产物地址会跟着补路径前缀。
@@ -398,7 +409,7 @@ Windows 注册表里的同名变量 → WinGet / Scoop / Chocolatey 与 `C:\ffmp
 | 幕布 | `纯色幕布`（默认，本机抠像）或 `透明背景`（Seedream 5.5 直接出 RGBA PNG，不需要抠像；视频仍按纯色幕布） |
 | 自定义生图协议 | `OpenAI API` / `ComfyUI API` / `Stable Diffusion WebUI API` 三选一，填主机根地址即可 |
 | 自定义生图参数 | 模型名、输出尺寸（宽x高）、负面提示词、采样步数 / CFG / 采样器、图生图重绘强度、种子、超时 |
-| ComfyUI 工作流 | 整段粘贴「导出（API）」的 JSON；支持 `{{prompt}}` `{{width}}` `{{seed}}` `{{image}}` 等占位符，不写占位符就原样跑 |
+| ComfyUI 工作流 | 整段粘贴 ComfyUI 导出的**界面格式**或「导出（API）」的 **API 格式**（保存前本地校验）；支持 `{{prompt}}` `{{width}}` `{{seed}}` `{{image}}` 等占位符，不写占位符就原样跑 |
 | MiniMax API Key | 「测试连接」免费，能区分 Key 无效与其它错误 |
 | 视频模型 | 默认 `MiniMax-H3`（v2 协议）；Hailuo / I2V 走 v1；优云智算版 H3 显式选择 |
 | Base URL | 主机根，不含 `/v1` `/v2`。国内 `api.minimax.cn`，国际 `api.minimaxi.com` |
@@ -421,7 +432,7 @@ Key 只写入本机 `<DSH_HOME>/game-material-master/config.json`，界面回显
 | 协议 | 生图 | 带参考图 | 说明 |
 |---|---|---|---|
 | OpenAI API | `POST {base}/images/generations` | `POST {base}/images/edits`（端点不存在时退回 generations 的 `image` 字段） | 兼容 OpenAI 官方与各家兼容网关；`b64_json` / `url` 两种返回都认 |
-| ComfyUI API | `POST {base}/prompt` → 轮询 `/history` → `GET /view` | 先 `POST {base}/upload/image`，把文件名写进工作流 | 需要**API 格式**的工作流 JSON；`{{image}}` 占位符没写时自动改 `LoadImage` 节点 |
+| ComfyUI API | `POST {base}/prompt` → 轮询 `/history` → `GET /view` | 先 `POST {base}/upload/image`，把文件名写进工作流 | 界面格式（`nodes` / `links`）会自动转成 API 格式，也支持直接贴 API 格式；`{{image}}` 占位符没写时自动改 `LoadImage` 节点；保存前本地校验 JSON 与占位符，测试连接遇到 `{{image}}` 会自带测试参考图 |
 | Stable Diffusion WebUI API | `POST {base}/sdapi/v1/txt2img` | `POST {base}/sdapi/v1/img2img`（`init_images` + 重绘强度） | 需要 WebUI 以 `--api` 启动；API Key 填 `user:pass` 走 HTTP Basic |
 
 本地服务通常不需要 API Key；地址填**主机根**（例如 `http://127.0.0.1:8188`），具体端点由插件按协议拼。
@@ -439,6 +450,9 @@ Key 只写入本机 `<DSH_HOME>/game-material-master/config.json`，界面回显
   式**（顶层是 `nodes` / `links` 数组）也直接粘——插件会先转成 API 格式，那句「已自动转成 API 格
   式（N 个节点）」会出现在「测试连接」下面。转换会跳过便签与静音 / 旁路节点；若那份 JSON 连控件
   值都没带 `widget` 信息（很老的 ComfyUI 版本），插件会提示你改用 Save (API Format)。
+  保存工作流时先做本地校验（JSON 是否合法、界面格式能否转换、占位符名字是否认识）；
+  工作流里也可以写 `{{prompt}}` `{{width}}` `{{height}}` `{{seconds}}` `{{seed}}` `{{image}}` / `{{first}}` `{{last}}` 占位符，
+  先在 JSON 树上替换（数字保持数字、提示词里的引号不会破坏 JSON），没写占位符就照旧自动探测注入点。
 - **注入点自动探测**：提示词写进哪个节点的哪个输入、首帧图从哪进、宽高 / 时长 / 种子覆盖哪几个
   输入，插件会自己认一遍，认到的结果就显示在「测试连接」下面。认错了就手工填 `节点ID.输入名`
   （例如 `1.text`）覆盖。

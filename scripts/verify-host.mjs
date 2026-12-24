@@ -218,6 +218,60 @@ async function main() {
     "八个方向都显式写明画面上方为北",
     ["back", "downLeft", "downRight", "upLeft", "upRight", "left", "right"].every((k) => /画面上方为北|画面左上|画面右上|画面左下方|画面右下方|画面左侧为西|画面右侧为东/.test(prompts[k]))
   );
+  // 眼神 / 视线约束（0.13.1 群友反馈「眼睛乱瞄」）：转圈、行走、逐方向三套默认提示词
+  // 都要明确「眼睛看向角色自身正前方」，西南 / 东南还要写明沿行进方向看、不看镜头。
+  {
+    const { defaultPrompts: promptsOf, legacyDefaultPrompts, migrateLegacyDefaultPrompts } = await import("../lib/directions.js");
+    const zhDefaults = promptsOf("zh");
+    const enDefaults = promptsOf("en");
+    check(
+      "转圈默认提示词要求眼睛朝自身前方、不斜视不乱瞄（中英）",
+      /眼睛始终看向角色自身的正前方/.test(zhDefaults.turn) &&
+        /不斜视、不侧目、不左右乱瞄/.test(zhDefaults.turn) &&
+        /The eyes always look straight ahead in the direction the character itself is facing/.test(enDefaults.turn) &&
+        /no side-glancing, no looking sideways, no darting eyes/.test(enDefaults.turn)
+    );
+    check(
+      "八方向 / 行走默认提示词同样带眼神与视线约束（中英）",
+      /【视线】/.test(zhDefaults.images.front) &&
+        /\[Gaze\]/.test(enDefaults.images.front) &&
+        /看向角色自身的正前方/.test(zhDefaults.video) &&
+        /looks straight ahead in the direction the character itself is facing/.test(enDefaults.video)
+    );
+    check(
+      "西南 / 东南提示词写明视线沿行进方向、不看镜头（中英）",
+      /视线沿行进方向看向画面左下、不看镜头/.test(zhDefaults.images.downLeft) &&
+        /视线沿行进方向看向画面右下、不看镜头/.test(zhDefaults.images.downRight) &&
+        /gaze follows the walking direction toward the lower-left of the image, not looking at the camera/.test(enDefaults.images.downLeft) &&
+        /gaze follows the walking direction toward the lower-right of the image, not looking at the camera/.test(enDefaults.images.downRight)
+    );
+    check("英文默认提示词不含中文（眼神行没有漏翻译）", !/[\u4e00-\u9fff]/u.test(enDefaults.images.front) && !/[\u4e00-\u9fff]/u.test(enDefaults.turn) && !/[\u4e00-\u9fff]/u.test(enDefaults.video));
+    // 老项目迁移：仍是 0.13.0 旧默认值的条目升级，用户改过的一个字不动；底色 / 幕布 / 语言都要认。
+    {
+      const oldZh = legacyDefaultPrompts("zh");
+      const migrated = { images: { ...oldZh.images }, video: oldZh.video, turn: oldZh.turn, videoPerDirection: {} };
+      migrated.images.front = "我自定义的正面提示词";
+      const changed = migrateLegacyDefaultPrompts(migrated, "#00FF00");
+      check("老项目默认提示词迁移：旧默认值升级成新默认值", changed && migrated.images.back === zhDefaults.images.back && migrated.images.downLeft === zhDefaults.images.downLeft && migrated.turn === zhDefaults.turn && migrated.video === zhDefaults.video);
+      check("老项目默认提示词迁移：用户改过的一个字不动", migrated.images.front === "我自定义的正面提示词");
+      check("老项目默认提示词迁移：幂等（新默认值不再被改）", migrateLegacyDefaultPrompts(migrated, "#00FF00") === false);
+      const oldBlueTransparent = legacyDefaultPrompts("zh", "#0000FF", "transparent");
+      const migratedBlue = { images: { ...oldBlueTransparent.images }, video: oldBlueTransparent.video, turn: oldBlueTransparent.turn, videoPerDirection: {} };
+      migrateLegacyDefaultPrompts(migratedBlue, "#0000FF");
+      const newBlueTransparent = promptsOf("zh", "#0000FF", "transparent");
+      check(
+        "老项目默认提示词迁移：蓝幕 + 透明幕布也认（不会把透明提示词换成纯色）",
+        migratedBlue.images.front === newBlueTransparent.images.front && /透明背景/.test(migratedBlue.images.front) && /眼睛始终看向角色自身的正前方/.test(migratedBlue.images.front)
+      );
+      const oldEn = legacyDefaultPrompts("en");
+      const migratedEn = { images: { ...oldEn.images }, video: oldEn.video, turn: oldEn.turn, videoPerDirection: {} };
+      migrateLegacyDefaultPrompts(migratedEn, "#00FF00");
+      check(
+        "老项目默认提示词迁移：英文旧默认值也升级",
+        migratedEn.images.front === enDefaults.images.front && migratedEn.turn === enDefaults.turn && /\[Gaze\]/.test(migratedEn.images.front)
+      );
+    }
+  }
 
   // 依赖关系：背面斜向派生自北、正面斜向派生自南
   check("东北/西北派生自背面（北）", byKey.upLeft.refs.includes("back") && byKey.upRight.refs.includes("back"));
@@ -479,6 +533,64 @@ async function main() {
     customSaved.arkApiKeySet === false && customSaved.imageProviderBlocker === null
   );
   check("摘要带上协议与地址", customSaved.imageProviderSummary.includes("ComfyUI API") && customSaved.imageProviderSummary.includes("127.0.0.1:8188"), customSaved.imageProviderSummary);
+  // ComfyUI 工作流保存前校验：坏 JSON / 不支持的占位符在保存时就被拒绝；
+  // 界面格式（nodes + links）直接接受，不再要求用户先手动转成 API 格式。
+  {
+    let badJsonError = "";
+    try {
+      await studio.saveConfig({ customWorkflow: "{ not json" });
+    } catch (error) {
+      badJsonError = String(error?.message ?? error);
+    }
+    check("保存非法 JSON 的生图工作流被拒绝（不是等到生成才报错）", /无法保存/.test(badJsonError) && /不是合法 JSON/.test(badJsonError), badJsonError.slice(0, 80));
+    let unknownPlaceholderError = "";
+    try {
+      await studio.saveConfig({ customWorkflow: JSON.stringify({ "1": { class_type: "CLIPTextEncode", inputs: { text: "{{style}}" } } }) });
+    } catch (error) {
+      unknownPlaceholderError = String(error?.message ?? error);
+    }
+    check("保存含未知占位符的生图工作流被拒绝并列出占位符", /不认识的占位符/.test(unknownPlaceholderError) && /\{\{style\}\}/.test(unknownPlaceholderError), unknownPlaceholderError.slice(0, 100));
+    const uiImageWorkflow = JSON.stringify({
+      nodes: [
+        {
+          id: 1,
+          type: "EmptyLatentImage",
+          mode: 0,
+          inputs: [
+            { name: "width", type: "INT", widget: { name: "width" } },
+            { name: "height", type: "INT", widget: { name: "height" } }
+          ],
+          widgets_values: [512, 512]
+        }
+      ],
+      links: []
+    });
+    const savedUi = await studio.saveConfig({ customWorkflow: uiImageWorkflow });
+    check("保存 ComfyUI 界面格式的生图工作流直接接受（不用先手动格式化）", savedUi.customWorkflow === uiImageWorkflow);
+    let droppedWidgetError = "";
+    try {
+      await studio.saveConfig({ customWorkflow: JSON.stringify({ nodes: [{ id: 1, type: "CheckpointLoaderSimple", inputs: [], widgets_values: ["sd.safetensors"] }], links: [] }) });
+    } catch (error) {
+      droppedWidgetError = String(error?.message ?? error);
+    }
+    check("老版界面格式丢控件值时保存被拒绝并指向「导出（API）」", /控件值/.test(droppedWidgetError) && /导出（API）/.test(droppedWidgetError), droppedWidgetError.slice(0, 90));
+    const videoGoodWorkflow = JSON.stringify({
+      "1": { class_type: "FreeVideoGenerate", inputs: { text: "{{prompt}}", width: "{{width}}", height: "{{height}}", seconds: "{{seconds}}", seed: "{{seed}}" } },
+      "2": { class_type: "LoadImage", inputs: { image: "{{image}}" } }
+    });
+    const savedVideo = await studio.saveConfig({ comfyWorkflow: videoGoodWorkflow });
+    check("视频工作流里的 {{prompt}}/{{width}}/{{image}} 占位符保存通过", savedVideo.comfyWorkflow === videoGoodWorkflow);
+    let videoUnknownError = "";
+    try {
+      await studio.saveConfig({ comfyWorkflow: JSON.stringify({ "1": { class_type: "X", inputs: { text: "{{negative_prompt}}" } } }) });
+    } catch (error) {
+      videoUnknownError = String(error?.message ?? error);
+    }
+    check("视频工作流里有不支持的占位符时保存被拒绝", /不认识的占位符/.test(videoUnknownError) && /\{\{negative_prompt\}\}/.test(videoUnknownError), videoUnknownError.slice(0, 100));
+    // 把生图工作流恢复成合法 API 格式，后面的用例还要用。
+    await studio.saveConfig({ customWorkflow: '{"1":{"class_type":"KSampler","inputs":{"seed":"{{seed}}"}}}', comfyWorkflow: "" });
+    check("恢复合法工作流后配置可读", (await studio.getConfig()).customWorkflow.includes("KSampler"));
+  }
   await studio.saveConfig({ customWorkflow: "" });
   check(
     "ComfyUI 没填工作流时宿主给出阻塞说明（界面与工具面共用同一份判断）",
@@ -576,6 +688,29 @@ async function main() {
     await studio.savePrompts({ projectId, lang: "en", videoPerDirection: { front: "自定义单方向视频" } });
     project = await studio.getProject({ projectId, lang: "zh" });
     check("单方向视频覆盖不受语言切换影响", project.prompts.videoPerDirection.front === "自定义单方向视频", JSON.stringify(project.prompts.videoPerDirection).slice(0, 60));
+
+    // 老项目落盘的旧默认提示词：读出来就自动迁移成带眼神约束的新默认值，用户手改的保留。
+    const { readFile: readProjectFile, writeFile: writeProjectFile } = await import("node:fs/promises");
+    const { join: joinLegacyPath } = await import("node:path");
+    const legacyProject = await studio.createProject({ name: "老项目默认提示词迁移" });
+    const legacyFile = joinLegacyPath(HOME, "game-material-master", "projects", legacyProject.projectId, "project.json");
+    const legacyRaw = JSON.parse(await readProjectFile(legacyFile, "utf8"));
+    const { legacyDefaultPrompts: oldZhDefaults } = await import("../lib/directions.js");
+    const oldDefaults = oldZhDefaults("zh");
+    legacyRaw.prompts = { images: oldDefaults.images, video: oldDefaults.video, turn: oldDefaults.turn, videoPerDirection: {} };
+    legacyRaw.prompts.images.front = "老项目里手改过的正面提示词";
+    await writeProjectFile(legacyFile, JSON.stringify(legacyRaw, null, 2));
+    const legacyView = await studio.getProject({ projectId: legacyProject.projectId, lang: "zh" });
+    const { defaultPrompts: newZhDefaults } = await import("../lib/directions.js");
+    const currentDefaults = newZhDefaults("zh");
+    check(
+      "读老项目时自动迁移旧默认提示词（用户手改的保留）",
+      legacyView.prompts.images.back === currentDefaults.images.back &&
+        /眼睛始终看向角色自身的正前方/.test(legacyView.prompts.images.back) &&
+        legacyView.prompts.turn === currentDefaults.turn &&
+        legacyView.prompts.images.front === "老项目里手改过的正面提示词"
+    );
+    await studio.deleteProject({ projectId: legacyProject.projectId });
   }
 
   await studio.saveSettings({ projectId, settings: { cellWidth: 128, cellHeight: 192, frameCount: 6, despill: 0.9, rowOrder: ["back", "front"] } });

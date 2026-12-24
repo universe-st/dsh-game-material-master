@@ -254,6 +254,141 @@ export function parseComfyWorkflow(text: string): ComfyParseResult {
   return { ok: true, workflow: record as ComfyWorkflow, nodes: ids.length };
 }
 
+/** 收集一个工作流 JSON 树里出现过的 `{{占位符}}` 名字（按出现顺序去重）。 */
+export function collectComfyPlaceholders(node: unknown): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") {
+      for (const match of value.matchAll(/\{\{(\w+)\}\}/g)) {
+        const name = match[1];
+        if (!seen.has(name)) {
+          seen.add(name);
+          names.push(name);
+        }
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+      return;
+    }
+    if (value !== null && typeof value === "object") {
+      for (const item of Object.values(value as Record<string, unknown>)) walk(item);
+    }
+  };
+  walk(node);
+  return names;
+}
+
+/**
+ * 在 **JSON 树**上替换 `{{占位符}}`（演示 / 视频两条 ComfyUI 路径共用）。
+ *
+ * - 整串恰好是一个占位符 → 取原始类型（数字就是数字：`Empty*` / `KSampler`
+ *   收到字符串会报 type 错）；
+ * - 嵌在字符串中间 → 取文本形态；
+ * - `values[name] === undefined` → 原样保留，由调用方 `collectComfyPlaceholders`
+ *   检查并给出「哪个占位符没有值、该去设置里填什么」的报错；
+ * - 不是在 JSON 文本上做字符串替换：提示词里的引号 / 换行不会破坏工作流。
+ */
+export function substituteComfyPlaceholders(
+  node: unknown,
+  values: Record<string, string | number | undefined>,
+  used?: Set<string>
+): unknown {
+  if (typeof node === "string") {
+    const exact = /^\{\{(\w+)\}\}$/.exec(node);
+    if (exact !== null && Object.prototype.hasOwnProperty.call(values, exact[1]) && values[exact[1]] !== undefined) {
+      used?.add(exact[1]);
+      return values[exact[1]];
+    }
+    return node.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => {
+      if (!Object.prototype.hasOwnProperty.call(values, key) || values[key] === undefined) return whole;
+      used?.add(key);
+      return String(values[key]);
+    });
+  }
+  if (Array.isArray(node)) return node.map((item) => substituteComfyPlaceholders(item, values, used));
+  if (node !== null && typeof node === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      out[key] = substituteComfyPlaceholders(value, values, used);
+    }
+    return out;
+  }
+  return node;
+}
+
+const IMAGE_PLACEHOLDER_CORE = ["prompt", "negative_prompt", "width", "height", "seed", "steps", "cfg", "sampler", "denoising", "model", "batch"];
+const VIDEO_PLACEHOLDER_NAMES = ["prompt", "width", "height", "seconds", "seed", "image", "image1", "first", "first_frame", "last", "last_frame"];
+
+export function isImageComfyPlaceholder(name: string): boolean {
+  return IMAGE_PLACEHOLDER_CORE.includes(name) || /^image\d*$/.test(name);
+}
+
+export function isVideoComfyPlaceholder(name: string): boolean {
+  return VIDEO_PLACEHOLDER_NAMES.includes(name) || /^image\d+$/.test(name);
+}
+
+export type ComfyWorkflowValidationResult =
+  | { ok: true; nodes: number; converted: boolean; droppedWidgets: number; placeholders: string[]; notes: string[] }
+  | { ok: false; error: string };
+
+/**
+ * 保存工作流时（以及校验 / 测试连接前）的纯本地校验：不联网、不花钱。
+ *
+ * 重点拦住三类「粘进去看着没问题、真跑才 400」的工作流：
+ *   1. 不是合法 JSON / 不是 ComfyUI 节点结构；
+ *   2. 界面格式（nodes + links）但老版导出丢了控件值 → 自动转换也救不回来；
+ *   3. 占位符拼错或不被支持（如生图工作流里写 `{{negative}}`）。
+ */
+export function validateComfyWorkflowText(text: string, mode: "image" | "video"): ComfyWorkflowValidationResult {
+  const parsed = parseComfyWorkflow(text);
+  if (parsed.ok === false) return { ok: false, error: parsed.error };
+  const droppedWidgets = parsed.droppedWidgets ?? 0;
+  if (parsed.converted === true && droppedWidgets > 0) {
+    return {
+      ok: false,
+      error: `这是 ComfyUI 界面格式的工作流，但有 ${droppedWidgets} 个控件值没能对应到输入（这份导出较老）。请在 ComfyUI 里用「导出（API）/ Save (API Format)」重新导出后再粘贴。`
+    };
+  }
+  const placeholders = collectComfyPlaceholders(parsed.workflow);
+  const allowed = mode === "image" ? isImageComfyPlaceholder : isVideoComfyPlaceholder;
+  const unknown = placeholders.filter((name) => !allowed(name));
+  if (unknown.length > 0) {
+    const supported =
+      mode === "image"
+        ? "{{prompt}} {{negative_prompt}} {{width}} {{height}} {{seed}} {{steps}} {{cfg}} {{sampler}} {{denoising}} {{model}} {{batch}} {{image}} {{image1}}…"
+        : "{{prompt}} {{width}} {{height}} {{seconds}} {{seed}} {{image}} / {{image1}} / {{first}} {{last}}";
+    return {
+      ok: false,
+      error: `不认识的占位符：${unknown.map((name) => `{{${name}}}`).join("、")}。${mode === "image" ? "自定义生图" : "本地 ComfyUI 视频"}工作流支持：${supported}。`
+    };
+  }
+  const notes: string[] = [];
+  if (parsed.converted === true) notes.push(`检测到 ComfyUI 界面格式的工作流，已自动转成 API 格式（${parsed.nodes} 个节点）。`);
+  return { ok: true, nodes: parsed.nodes, converted: parsed.converted === true, droppedWidgets, placeholders, notes };
+}
+
+/** 未替换占位符的统一报错文案（提示语按场景给）。 */
+export function unresolvedPlaceholdersMessage(names: string[], mode: "image" | "video"): string {
+  const hints: string[] = [];
+  if (names.some((name) => /^image\d*$/.test(name))) {
+    hints.push(
+      mode === "image"
+        ? "{{image}} 需要参考图，但本次请求没有参考图（纯文生图）；请先上传参考图，或把工作流里的 {{image}} 改成固定图片名 / 去掉"
+        : "{{image}} 需要首帧图，但本次没有上传首帧；请先提供首帧图"
+    );
+  }
+  if (mode === "video") {
+    if (names.includes("width") || names.includes("height")) hints.push("请在设置页填写「宽度 / 高度」（0 = 用工作流里的值，无法替换占位符）");
+    if (names.includes("seconds")) hints.push("请在设置页填写「时长（秒）」（0 = 用工作流里的值，无法替换占位符）");
+    if (names.includes("last") || names.includes("last_frame")) hints.push("本次没有尾帧图，工作流里的尾帧占位符没有值");
+  }
+  const detail = hints.length > 0 ? `（${hints.join("；")}）` : "";
+  return `工作流里还有未替换的占位符：${names.map((name) => `{{${name}}}`).join("、")}。${detail}`;
+}
+
 /** 只有界面预览与报错信息用：把工作流里的一批候选输入列出来。 */
 function nodeOrder(workflow: ComfyWorkflow): string[] {
   return Object.keys(workflow).sort((a, b) => {
@@ -470,6 +605,12 @@ export interface ComfyInjectionInput {
   /** 已上传到 ComfyUI 的首帧文件名（uploadComfyImage 的返回值）。 */
   firstImageName?: string;
   lastImageName?: string;
+  /**
+   * 首帧文件名是通过工作流里的 `{{image}}` / `{{first}}` 占位符写进去的：
+   * 这时不再重复替换 LoadImage，但 **`first_frame_reference` 开关仍要打开**，
+   * 否则 FreeVideo 这类节点收到首帧也不会用（表现和没接首帧一样）。
+   */
+  firstImageInPlaceholder?: boolean;
 }
 
 export interface ComfyInjectionResult {
@@ -549,8 +690,10 @@ export function applyComfyInputs(workflow: ComfyWorkflow, bindings: ComfyBinding
   if (typeof input.seconds === "number" && input.seconds > 0) writeLiteral(bindings.seconds, Math.round(input.seconds * 100) / 100, "时长");
   if (typeof input.seed === "number" && Number.isFinite(input.seed)) writeLiteral(bindings.seed, Math.max(0, Math.floor(input.seed)), "种子");
 
-  if (typeof input.firstImageName === "string" && input.firstImageName !== "") {
+  if (typeof input.firstImageName === "string" && input.firstImageName !== "" && input.firstImageInPlaceholder !== true) {
     injectImage(next, bindings, input.firstImageName, "first", notes);
+  }
+  if (typeof input.firstImageName === "string" && input.firstImageName !== "") {
     // FreeVideo 这类节点有「首帧参考」开关，注入首帧后必须打开它，否则图不参与。
     for (const id of Object.keys(next)) {
       const node = next[id];

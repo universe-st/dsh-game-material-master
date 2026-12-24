@@ -12,6 +12,12 @@ third-party service.
 [![npm](https://img.shields.io/npm/v/dsh-game-material-master?color=blue)](https://www.npmjs.com/package/dsh-game-material-master)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+> **🆕 0.13.1 update · Gaze prompts + paste either ComfyUI workflow format**
+>
+> - The default turn / walk / eight-direction prompts now include an explicit **gaze and eye-direction constraint** in both Chinese and English (eyes always look straight ahead in the direction the character faces, no side-glancing or darting eyes, no looking at the camera except in the front view; southwest / southeast also say the gaze points to the lower-left / lower-right). Older projects whose prompts are still the old defaults are upgraded on read; user-edited prompts are left untouched.
+> - ComfyUI workflows for custom image generation now accept **both the UI format (`nodes` / `links`) and the API format**, converting the UI format automatically. Migration to the API format is validated; JSON, conversion results and placeholder names are checked locally before saving, and old UI exports that lose widget values are rejected with a pointer to "Export (API)".
+> - Unresolved placeholders such as `{{image}}` in image-generation workflows are no longer sent to ComfyUI as literal text; "Test connection" supplies a test reference image for `{{image}}`. Video workflows also support `{{prompt}}` `{{width}}` `{{height}}` `{{seconds}}` `{{seed}}` `{{image}}` / `{{first}}` `{{last}}`, while workflows without placeholders keep automatic injection-point detection. **Restart DSH after upgrading**.
+
 > **🆕 0.13.0 update · Find and edit assets across all eight workspaces**
 >
 > - Compact navigation, recent-first lists, name or ID search, thumbnails, status indicators and separate copy buttons. Clearer keyboard focus, empty states, uploads and loading feedback.
@@ -173,6 +179,14 @@ so old and new orientations never get mixed together). The default positions ass
 "starting from the front, one full rotation at constant speed"; when the model actually turns in a different
 direction or at a different pace, just drag the circles, or click "turn direction" to re-order them. Changing
 the candidate frame count (8–64) re-extracts automatically and rescales any positions you have dragged.
+
+The built-in default prompts (turn video, walk video and all eight per-direction image prompts, kept in sync
+between Chinese and English) include an explicit **gaze / eye-direction constraint**: the eyes always look
+straight ahead in the direction the character itself is facing, matching the head and walking direction,
+with no side-glancing or darting eyes and no looking at the camera except in the straight-on front view;
+the southwest and southeast three-quarter views additionally say the gaze points to the lower-left /
+lower-right of the image. Older projects whose prompts are still the old defaults are upgraded automatically
+on read, while any prompt the user edited is left untouched.
 
 ### You can also use **a video from your own computer** (steps ① and ②)
 
@@ -441,7 +455,7 @@ dsh plugin --profile web add /path/to/dsh-game-material-master
 ```
 
 The package is published to npm: [dsh-game-material-master](https://www.npmjs.com/package/dsh-game-material-master)
-(currently `0.13.0`, `latest`). It has no runtime dependencies, so `dsh plugin add` is all you need.
+(currently `0.13.1`, `latest`). It has no runtime dependencies, so `dsh plugin add` is all you need.
 
 **DSH version**: `>=0.2.0-rc.2` (lower bound only, no upper bound) (the `engines.dsh` field; since DSH 0.2.1 the plugin manager checks it first).
 When a Web deployment uses `--public-url https://host/prefix/`, deep links and asset URLs include that path prefix.
@@ -475,7 +489,7 @@ installation tree.
 | Backdrop | `Solid color` (default, keyed locally) or `Transparent` (Seedream 5.5 returns a real RGBA PNG, no keying; videos still use a solid-color backdrop) |
 | Custom protocol | One of `OpenAI API` / `ComfyUI API` / `Stable Diffusion WebUI API`; just give the host root URL |
 | Custom parameters | Model name, output size (width x height), negative prompt, steps / CFG / sampler, img2img denoising, seed, timeout |
-| ComfyUI workflow | Paste the whole JSON from "Export (API)"; placeholders `{{prompt}}` `{{width}}` `{{seed}}` `{{image}}` and friends are supported, and a workflow with none runs as-is |
+| ComfyUI workflow | Paste the whole JSON exported by ComfyUI — either the **UI format** or the **API format** from "Export (API)" (validated locally before saving); placeholders `{{prompt}}` `{{width}}` `{{seed}}` `{{image}}` and friends are supported, and a workflow with none runs as-is |
 | MiniMax API Key | "Test connection" is free and can tell an invalid key apart from other errors |
 | Video model | Defaults to `MiniMax-H3` (v2 protocol); Hailuo / I2V use v1; the UCloud version of H3 is selected explicitly |
 | Base URL | Host root, without `/v1` or `/v2`. `api.minimax.cn` in mainland China, `api.minimaxi.com` internationally |
@@ -499,7 +513,7 @@ Besides Volcengine Ark you can plug in **your own image service** (Settings → 
 | Protocol | Text-to-image | With reference images | Notes |
 |---|---|---|---|
 | OpenAI API | `POST {base}/images/generations` | `POST {base}/images/edits` (falls back to the `image` field of generations when the endpoint does not exist) | Works with OpenAI itself and compatible gateways; both `b64_json` and `url` responses are accepted |
-| ComfyUI API | `POST {base}/prompt` → poll `/history` → `GET /view` | `POST {base}/upload/image` first, then the file name goes into the workflow | Needs an **API-format** workflow JSON; when `{{image}}` is absent the `LoadImage` node is patched automatically |
+| ComfyUI API | `POST {base}/prompt` → poll `/history` → `GET /view` | `POST {base}/upload/image` first, then the file name goes into the workflow | UI format (`nodes` / `links`) is converted to API format automatically; API format is accepted directly; when `{{image}}` is absent the `LoadImage` node is patched automatically; JSON and placeholders are validated locally before saving, and "Test connection" supplies a test reference image for `{{image}}` |
 | Stable Diffusion WebUI API | `POST {base}/sdapi/v1/txt2img` | `POST {base}/sdapi/v1/img2img` (`init_images` + denoising strength) | WebUI must be started with `--api`; an API key of `user:pass` uses HTTP Basic |
 
 Local servers usually need no API key; enter the **host root** (for example `http://127.0.0.1:8188`) and the
@@ -520,7 +534,11 @@ pipeline as MiniMax.
   plugin converts it first, and the line "converted from the ComfyUI UI format (N nodes)" shows up
   under "Test connection". Notes and muted / bypassed nodes are skipped; if that JSON is so old
   that its widgets carry no `widget` metadata, the plugin tells you to re-export with Save (API
-  Format) instead.
+  Format) instead. Saving a workflow validates it locally first (valid JSON, UI format convertible,
+  placeholder names recognised). Workflows may also use `{{prompt}}` `{{width}}` `{{height}}`
+  `{{seconds}}` `{{seed}}` `{{image}}` / `{{first}}` `{{last}}` placeholders, substituted on the
+  JSON tree (numbers stay numbers, quotes in prompts do not break JSON); without placeholders the
+  automatic injection points still apply.
 - **Injection points are detected automatically**: which node input receives the prompt, where the
   first frame goes, and which inputs override width / height / duration / seed. The detected
   bindings are shown under "Test connection". If a guess is wrong, override it by hand with

@@ -951,7 +951,7 @@
       "图生图重绘强度（0~1）": "Image-to-image denoising strength (0–1)",
       "随机种子（-1 = 每次随机）": "Seed (-1 = random each time)",
       "请求超时（毫秒，本地模型建议给足）": "Request timeout (ms; give local models plenty)",
-      "工作流（在 ComfyUI 里点「导出（API）」，把那份 JSON 整段粘贴）。可用占位符：{{prompt}} {{negative_prompt}} {{width}} {{height}} {{seed}} {{steps}} {{cfg}} {{sampler}} {{denoising}} {{model}} {{image}}；一个都不写就原样跑你保存的工作流。": "Workflow (click \"Export (API)\" in ComfyUI and paste the whole JSON). Placeholders: {{prompt}} {{negative_prompt}} {{width}} {{height}} {{seed}} {{steps}} {{cfg}} {{sampler}} {{denoising}} {{model}} {{image}}. With no placeholder at all, your saved workflow runs as-is.",
+      "工作流（ComfyUI 导出的界面格式或「导出（API）」的 API 格式都能整段粘贴，保存前会本地校验）。可用占位符：{{prompt}} {{negative_prompt}} {{width}} {{height}} {{seed}} {{steps}} {{cfg}} {{sampler}} {{denoising}} {{model}} {{batch}} {{image}} {{image1}}…；一个都不写就原样跑你保存的工作流。": "Workflow (paste either the UI format exported by ComfyUI or the API format from \"Export (API)\"; it is validated locally before saving). Placeholders: {{prompt}} {{negative_prompt}} {{width}} {{height}} {{seed}} {{steps}} {{cfg}} {{sampler}} {{denoising}} {{model}} {{batch}} {{image}} {{image1}}… With no placeholder at all, your saved workflow runs as-is.",
       "工作流已保存": "Workflow saved",
       "保存工作流": "Save workflow",
       "清空": "Clear",
@@ -1528,7 +1528,7 @@
       "高度（0 = 用工作流里的值）": "Height (0 = use the workflow value)",
       "时长（秒，0 = 用工作流里的值）": "Duration (seconds, 0 = use the workflow value)",
       "种子（0 = 每次随机）": "Seed (0 = random each run)",
-      "工作流 JSON（ComfyUI 菜单里的「导出（API 格式）」）": "Workflow JSON (ComfyUI menu: Export (API format))",
+      "工作流 JSON（界面格式或「导出（API）」的 API 格式均可；支持 {{prompt}} {{width}} {{height}} {{seconds}} {{seed}} {{image}} / {{first}} {{last}} 占位符）": "Workflow JSON (either the UI format or the API format from \"Export (API)\"; supports {{prompt}} {{width}} {{height}} {{seconds}} {{seed}} {{image}} / {{first}} {{last}} placeholders)",
       "已恢复内置模板": "Built-in template restored",
       "恢复内置模板": "Restore built-in template",
       "正在连接…": "Connecting…",
@@ -24055,7 +24055,7 @@
             ? h(
                 "div",
                 null,
-                h("p", { className: "SPR_hint" }, T("工作流（在 ComfyUI 里点「导出（API）」，把那份 JSON 整段粘贴）。可用占位符：{{prompt}} {{negative_prompt}} {{width}} {{height}} {{seed}} {{steps}} {{cfg}} {{sampler}} {{denoising}} {{model}} {{image}}；一个都不写就原样跑你保存的工作流。")),
+                h("p", { className: "SPR_hint" }, T("工作流（ComfyUI 导出的界面格式或「导出（API）」的 API 格式都能整段粘贴，保存前会本地校验）。可用占位符：{{prompt}} {{negative_prompt}} {{width}} {{height}} {{seed}} {{steps}} {{cfg}} {{sampler}} {{denoising}} {{model}} {{batch}} {{image}} {{image1}}…；一个都不写就原样跑你保存的工作流。")),
                 h("textarea", {
                   className: "SPR_area",
                   "data-testid": "cfg-custom-workflow",
@@ -24428,7 +24428,7 @@
           h(
             "label",
             { className: "SPR_field" },
-            h("span", { className: "SPR_fieldLabel" }, T("工作流 JSON（ComfyUI 菜单里的「导出（API 格式）」）")),
+            h("span", { className: "SPR_fieldLabel" }, T("工作流 JSON（界面格式或「导出（API）」的 API 格式均可；支持 {{prompt}} {{width}} {{height}} {{seconds}} {{seed}} {{image}} / {{first}} {{last}} 占位符）")),
             h("textarea", {
               className: "SPR_input",
               rows: 8,

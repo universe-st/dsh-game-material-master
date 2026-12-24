@@ -17,6 +17,7 @@ import {
   ComfyError,
   DEFAULT_COMFY_WORKFLOW_TEXT,
   applyComfyInputs,
+  collectComfyPlaceholders,
   comfyViewUrl,
   decodeDataUri,
   detectComfyBindings,
@@ -28,10 +29,15 @@ import {
   parseComfyWorkflow,
   prepareComfyWorkflow,
   queryComfyVideo,
+  substituteComfyPlaceholders,
   submitComfyVideo,
   testComfy,
-  uploadComfyImage
+  uploadComfyImage,
+  validateComfyWorkflowText
 } from "../lib/comfy.js";
+import { normalizeConfig } from "../lib/config.js";
+import { encodePng } from "../lib/png.js";
+import { submitVideoTask } from "../lib/videogen.js";
 
 let passed = 0;
 const failures = [];
@@ -265,6 +271,80 @@ const noClass = parseComfyWorkflow(JSON.stringify({ "1": { inputs: { text: "x" }
 check("节点缺 class_type 时报错", noClass.ok === false && noClass.error.includes("class_type"), noClass.ok === false ? noClass.error : "");
 const blankClass = parseComfyWorkflow(JSON.stringify({ "1": { class_type: "  ", inputs: {} } }));
 check("class_type 是空白也算缺少", blankClass.ok === false);
+
+/* ---------------------------------------------------------------- 2b. 占位符与保存校验 */
+
+section("2b. 占位符替换、工作流保存校验与视频占位符注入");
+{
+  const tree = { "1": { class_type: "X", inputs: { text: "前缀-{{prompt}}-后缀", width: "{{width}}", seed: "{{seed}}", image: "{{image}}" } } };
+  const used = new Set();
+  const sub = substituteComfyPlaceholders(tree, { prompt: "猫", width: 640, height: 480, seed: 7, image: undefined }, used);
+  check("占位符替换：整串占位符保留原始类型（数字还是数字）", sub["1"].inputs.width === 640 && typeof sub["1"].inputs.width === "number");
+  check("占位符替换：嵌在字符串里的按文本替换", sub["1"].inputs.text === "前缀-猫-后缀");
+  check("占位符替换：没给值的保留原样（交给上层报错）", sub["1"].inputs.image === "{{image}}");
+  check("占位符替换：不改原对象", tree["1"].inputs.text === "前缀-{{prompt}}-后缀");
+  check("占位符收集：列出出现过的名字且去重", JSON.stringify(collectComfyPlaceholders(tree)) === JSON.stringify(["prompt", "width", "seed", "image"]), JSON.stringify(collectComfyPlaceholders(tree)));
+  check("占位符收集：替换后只剩没给值的那个", JSON.stringify(collectComfyPlaceholders(sub)) === JSON.stringify(["image"]), JSON.stringify(collectComfyPlaceholders(sub)));
+  const validationApi = validateComfyWorkflowText(JSON.stringify(tree), "image");
+  check("保存校验：合法 API 工作流通过", validationApi.ok === true && validationApi.nodes === 1 && validationApi.placeholders.includes("prompt"));
+  const validationUi = validateComfyWorkflowText(JSON.stringify(UI_FORMAT_FIXTURE), "video");
+  check("保存校验：界面格式自动识别并提示已转换", validationUi.ok === true && validationUi.converted === true && validationUi.notes.some((note) => note.includes("已自动转成 API 格式")));
+  const validationOldUi = validateComfyWorkflowText(JSON.stringify({ nodes: [{ id: 1, type: "CheckpointLoaderSimple", inputs: [], widgets_values: ["sd.safetensors"] }], links: [] }), "video");
+  check("保存校验：老版界面格式丢控件值时拒绝并指向导出 API", validationOldUi.ok === false && validationOldUi.error.includes("控件值") && validationOldUi.error.includes("导出（API）"));
+  const validationUnknown = validateComfyWorkflowText(JSON.stringify({ "1": { class_type: "X", inputs: { text: "{{style}}" } } }), "image");
+  check("保存校验：不认识的占位符被拒绝并列出", validationUnknown.ok === false && validationUnknown.error.includes("{{style}}"));
+  const validationVideoBad = validateComfyWorkflowText(JSON.stringify({ "1": { class_type: "X", inputs: { text: "{{negative_prompt}}" } } }), "video");
+  check("保存校验：视频工作流不接受生图专属占位符 {{negative_prompt}}", validationVideoBad.ok === false && validationVideoBad.error.includes("{{negative_prompt}}"));
+  check("保存校验：坏 JSON 给出不是合法 JSON", validateComfyWorkflowText("{ not json", "image").ok === false);
+}
+{
+  // 视频工作流里的数字 / 首帧占位符：走真实 submitVideoTask → mock ComfyUI 核对提交体。
+  state.submits.length = 0;
+  state.uploads.length = 0;
+  const workflow = JSON.stringify({
+    "1": { class_type: "FreeVideoGenerate", inputs: { text: "前缀-{{prompt}}-后缀", width: "{{width}}", height: "{{height}}", seconds: "{{seconds}}", seed: "{{seed}}", first_frame_reference: false, first: ["3", 0], media: ["2", 0] } },
+    "2": { class_type: "FreeVideoMedia", inputs: { assets: "[]" } },
+    "3": { class_type: "LoadImage", inputs: { image: "{{image}}" } }
+  });
+  const config = normalizeConfig({
+    comfyVideo: true,
+    comfyBaseUrl: BASE,
+    comfyWorkflow: workflow,
+    comfyWidth: 640,
+    comfyHeight: 480,
+    comfySeconds: 5,
+    comfySeed: 42,
+    comfyTimeoutMs: 8000
+  });
+  const tiny = "data:image/png;base64," + encodePng(Buffer.alloc(4 * 4 * 4, 200), 4, 4).toString("base64");
+  const result = await submitVideoTask(config, { prompt: "一只猫在走", firstFrameImage: tiny, duration: 4, resolution: "768P", promptOptimizer: false });
+  const submitted = state.submits.at(-1).prompt;
+  check("视频占位符：提交走 ComfyUI 后端", result.backend === "comfy" && typeof result.taskId === "string");
+  check("视频占位符：{{prompt}} 按原位置替换（不被自动探测整段覆盖）", submitted["1"].inputs.text === "前缀-一只猫在走-后缀", submitted["1"].inputs.text);
+  check("视频占位符：{{width}}/{{height}}/{{seconds}}/{{seed}} 都按数字写入", submitted["1"].inputs.width === 640 && submitted["1"].inputs.height === 480 && submitted["1"].inputs.seconds === 5 && submitted["1"].inputs.seed === 42);
+  check("视频占位符：{{image}} 写成上传后的首帧文件名", /^gmm_/.test(submitted["3"].inputs.image), submitted["3"].inputs.image);
+  check("视频占位符：首帧参考开关仍被打开（占位符路径不能漏）", submitted["1"].inputs.first_frame_reference === true);
+  check("视频占位符：日志写明打开了 first_frame_reference", result.notes.some((note) => note.includes("first_frame_reference")), JSON.stringify(result.notes));
+}
+{
+  // 视频工作流写了 {{width}} 但设置里宽度为 0：不能把字面量发给 ComfyUI。
+  let message = "";
+  try {
+    const workflow = JSON.stringify({ "1": { class_type: "FreeVideoGenerate", inputs: { text: "{{prompt}}", width: "{{width}}" } }, "2": { class_type: "LoadImage", inputs: { image: "a.png" } } });
+    const config = normalizeConfig({ comfyVideo: true, comfyBaseUrl: BASE, comfyWorkflow: workflow, comfyWidth: 0, comfyTimeoutMs: 8000 });
+    const tiny = "data:image/png;base64," + encodePng(Buffer.alloc(4 * 4 * 4, 200), 4, 4).toString("base64");
+    await submitVideoTask(config, { prompt: "走", firstFrameImage: tiny, duration: 4, resolution: "768P", promptOptimizer: false });
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  check("视频占位符 {{width}} 没填宽度时提前报错并指出设置项", /未替换的占位符/.test(message) && /\{\{width\}\}/.test(message) && /宽度/.test(message), message.slice(0, 120));
+}
+// 这一段只借用 mock 服务做验证；清空记录，后面的 HTTP 层用例按「从零开始」计数。
+state.uploads.length = 0;
+state.submits.length = 0;
+state.history = {};
+state.running = [];
+state.pending = [];
 
 /* ---------------------------------------------------------------- 3. 注入点探测 */
 

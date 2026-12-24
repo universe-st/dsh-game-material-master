@@ -35,13 +35,17 @@ import { checkFfmpeg } from "./media.js";
 import { testArk } from "./ark.js";
 import { customImageBlocker, imageModelOf, imageSizeOf, imageProviderBlocker, imageProviderSummary, testCustomImage, transparentBackdropReady } from "./imageprovider.js";
 import {
+  collectComfyPlaceholders,
   detectComfyBindings,
   fetchComfyObjectInfo,
   formatBinding,
   normalizeComfyBaseUrl,
   normalizeComfyCookies,
   parseComfyWorkflow,
-  testComfy
+  substituteComfyPlaceholders,
+  testComfy,
+  unresolvedPlaceholdersMessage,
+  validateComfyWorkflowText
 } from "./comfy.js";
 import {
   COMP_SHARE_BASE_URL,
@@ -454,6 +458,16 @@ export class GameStudioGateway extends TypertRemoteService {
       if (input[key] !== undefined)
         patch[key] = input[key];
     }
+    // ComfyUI 工作流保存前先做纯本地校验：JSON 合法性、界面格式能否转成 API 格式、
+    // 占位符名字是否受支持。校验在写入之前——非法工作流不会「显示保存成功、生成时才 400」。
+    if (typeof input.customWorkflow === "string" && input.customWorkflow.trim() !== "") {
+      const checked = validateComfyWorkflowText(input.customWorkflow, "image");
+      if (checked.ok === false) throw new Error(`自定义生图 ComfyUI 工作流无法保存：${checked.error}`);
+    }
+    if (typeof input.comfyWorkflow === "string" && input.comfyWorkflow.trim() !== "") {
+      const checked = validateComfyWorkflowText(input.comfyWorkflow, "video");
+      if (checked.ok === false) throw new Error(`本地 ComfyUI 图生视频工作流无法保存：${checked.error}`);
+    }
     if (typeof input.toapisApiKey === "string") patch.toapisApiKey = input.toapisApiKey.trim();
     if (input.clearToapisApiKey === true) patch.toapisApiKey = "";
     if (typeof input.arkApiKey === "string")
@@ -554,14 +568,36 @@ export class GameStudioGateway extends TypertRemoteService {
     const parsed = parseComfyWorkflow(config.comfyWorkflow);
     if (parsed.ok === true) {
       nodes = parsed.nodes;
+      // 与真正提交同一套预览：占位符先用当前设置替换（宽度 / 时长填 0 = 没值，留原样），
+      // 再做注入点探测；这样测试连接看到的绑定就是提交时会用的那一份。
+      const usedPlaceholders = new Set<string>();
+      const previewWorkflow = substituteComfyPlaceholders(
+        parsed.workflow,
+        {
+          prompt: "预览提示词",
+          width: config.comfyWidth > 0 ? config.comfyWidth : undefined,
+          height: config.comfyHeight > 0 ? config.comfyHeight : undefined,
+          seconds: config.comfySeconds > 0 ? config.comfySeconds : undefined,
+          seed: config.comfySeed > 0 ? config.comfySeed : 1,
+          image: "示例首帧.png",
+          image1: "示例首帧.png",
+          first: "示例首帧.png",
+          first_frame: "示例首帧.png",
+          last: "示例尾帧.png",
+          last_frame: "示例尾帧.png"
+        },
+        usedPlaceholders
+      ) as typeof parsed.workflow;
+      const usedNames = collectComfyPlaceholders(parsed.workflow);
+      const unresolvedNames = collectComfyPlaceholders(previewWorkflow);
       // 连节点定义一起查：这样预览里能看到「工作流里没连、但接得下 IMAGE」的首帧注入点，
       // 与真正提交时的探测口径完全一致。
       const info = await fetchComfyObjectInfo(
         { baseUrl: config.comfyBaseUrl, timeoutMs: config.comfyTimeoutMs, cookies: config.comfyCookies },
-        Object.keys(parsed.workflow).map((id) => parsed.workflow[id]?.class_type ?? "")
+        Object.keys(previewWorkflow).map((id) => previewWorkflow[id]?.class_type ?? "")
       ).catch(() => undefined);
       const detected = detectComfyBindings(
-        parsed.workflow,
+        previewWorkflow,
         {
           prompt: config.comfyPromptTarget,
           first: config.comfyFirstFrameTarget
@@ -578,6 +614,12 @@ export class GameStudioGateway extends TypertRemoteService {
         seed: formatBinding(detected.bindings.seed)
       };
       notes = detected.notes;
+      if (usedNames.length > 0) {
+        notes = [`工作流使用占位符：${usedNames.map((name) => `{{${name}}}`).join("、")}（提交前会先替换成实际值，再做注入点覆盖）。`, ...notes];
+      }
+      if (unresolvedNames.length > 0) {
+        notes = [`注意：${unresolvedPlaceholdersMessage(unresolvedNames, "video")}`, ...notes];
+      }
       // 界面格式（官方示例工作流就是这种）会在解析时自动转成 API 格式，这一步说出来，
       // 免得用户以为自己粘错了。
       if (parsed.converted === true) {

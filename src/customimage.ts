@@ -15,6 +15,12 @@
 
 import { sniffExt } from "./ark.js";
 import { CUSTOM_PROTOCOL_DEFAULTS, type CustomProtocol } from "./config.js";
+import {
+  collectComfyPlaceholders,
+  parseComfyWorkflow,
+  substituteComfyPlaceholders,
+  unresolvedPlaceholdersMessage
+} from "./comfy.js";
 
 export interface CustomImageRequest {
   protocol: CustomProtocol;
@@ -39,7 +45,7 @@ export interface CustomImageRequest {
   denoising: number;
   /** `-1` = 每次随机。 */
   seed: number;
-  /** ComfyUI 的 API 格式工作流 JSON（文本）。 */
+  /** ComfyUI 的工作流 JSON（文本）：API 格式直通；界面格式（nodes / links）会自动转成 API 格式。 */
   workflow: string;
 }
 
@@ -379,39 +385,6 @@ function workflowValues(request: CustomImageRequest, seed: number, imageNames: s
 }
 
 /**
- * 按 **JSON 树**替换占位符，而不是在 JSON 文本上做字符串替换。
- *
- * 文本替换的坑很实在：提示词里带一个引号就能把整份工作流变成非法 JSON，
- * 而 `"{{width}}"` 这种写在引号里的占位符会变成字符串 —— ComfyUI 的
- * `EmptyLatentImage.width` 是 int，收到 `"1024"` 直接报 type 错误。
- * 走树替换时：整个字符串恰好等于一个占位符 → 取原始类型（数字就是数字）；
- * 嵌在字符串中间 → 取文本形态。
- */
-function substituteWorkflow(node: unknown, values: Record<string, string | number>, used: Set<string>): unknown {
-  if (typeof node === "string") {
-    const exact = /^\{\{(\w+)\}\}$/.exec(node);
-    if (exact !== null && Object.prototype.hasOwnProperty.call(values, exact[1])) {
-      used.add(exact[1]);
-      return values[exact[1]];
-    }
-    return node.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => {
-      if (!Object.prototype.hasOwnProperty.call(values, key)) return whole;
-      used.add(key);
-      return String(values[key]);
-    });
-  }
-  if (Array.isArray(node)) return node.map((item) => substituteWorkflow(item, values, used));
-  if (node !== null && typeof node === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-      out[key] = substituteWorkflow(value, values, used);
-    }
-    return out;
-  }
-  return node;
-}
-
-/**
  * 没写 `{{image}}` 时的兜底：直接把第一个 `LoadImage` 节点的文件名换掉。
  *
  * 用户从 ComfyUI 界面「导出（API）」拿到的默认工作流里，加载图片的节点就叫
@@ -500,17 +473,23 @@ function comfyStatusError(status: any): string | undefined {
 
 async function generateComfyUi(request: CustomImageRequest, context: SignalContext): Promise<CustomImageResult> {
   if (request.workflow.trim() === "") {
-    throw new CustomImageError("ComfyUI 需要一个 API 格式的工作流 JSON：在 ComfyUI 里点「导出（API）」，把那份 JSON 整段粘进设置页");
+    throw new CustomImageError("ComfyUI 需要一份工作流 JSON：在 ComfyUI 里导出的界面格式或「导出（API）」的 API 格式都可以，把整段 JSON 粘进设置页");
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(request.workflow);
-  } catch (error) {
-    throw new CustomImageError(`工作流 JSON 解析失败：${error instanceof Error ? error.message : String(error)}`);
+  // 统一走 parseComfyWorkflow：API 格式直通，ComfyUI 界面格式（nodes / links）自动转 API 格式。
+  // 以前这里只认 API 格式，用户每次换工作流都得先手动转一次格式（「对 JSON 格式特别敏感」）。
+  const parsedResult = parseComfyWorkflow(request.workflow);
+  if (parsedResult.ok === false) {
+    if (parsedResult.error.includes("顶层必须是")) {
+      throw new CustomImageError("工作流 JSON 必须是一个对象（API 格式的节点映射，或 ComfyUI 界面格式的 nodes + links），不是数组或裸值");
+    }
+    throw new CustomImageError(`工作流 JSON 解析失败：${parsedResult.error}`);
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new CustomImageError("工作流 JSON 必须是一个对象（API 格式），不是数组或裸值");
+  if (parsedResult.converted === true && (parsedResult.droppedWidgets ?? 0) > 0) {
+    throw new CustomImageError(
+      `这是 ComfyUI 界面格式的工作流，但有 ${parsedResult.droppedWidgets} 个控件值没能对应到输入（这份导出较老）。请在 ComfyUI 里用「导出（API）」重新导出后再粘贴。`
+    );
   }
+  const parsed = parsedResult.workflow;
 
   const auth = authHeaders(request.apiKey);
   const base = request.baseUrl;
@@ -532,7 +511,9 @@ async function generateComfyUi(request: CustomImageRequest, context: SignalConte
   }
 
   const used = new Set<string>();
-  const workflow = substituteWorkflow(parsed, workflowValues(request, seed, imageNames), used) as Record<string, unknown>;
+  const workflow = substituteComfyPlaceholders(parsed, workflowValues(request, seed, imageNames), used) as Record<string, unknown>;
+  const unresolved = collectComfyPlaceholders(workflow);
+  if (unresolved.length > 0) throw new CustomImageError(unresolvedPlaceholdersMessage(unresolved, "image"));
   if (imageNames.length > 0 && !used.has("image")) {
     patchLoadImage(workflow, imageNames[0]);
   }
