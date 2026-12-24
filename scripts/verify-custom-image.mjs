@@ -318,13 +318,18 @@ section("4) ComfyUI 协议：上传参考图 → 提交工作流 → 轮询 → 
   );
 }
 {
-  // 一个占位符都不写 = 原样跑（合法用法：固定工作流）。
+  // 一个占位符都不写、也没有可探测的提示词输入：提示词保持原样（固定工作流合法）；
+  // 但种子会按请求里的值自动写入（否则固定种子会一直命中 ComfyUI 缓存、秒出同一张图）。
   received.length = 0;
   comfyHistoryCalls = 0;
   const workflow = JSON.stringify({ "1": { class_type: "KSampler", inputs: { seed: 5, text: "固定提示词" } } });
   await generateCustomImage({ ...base, protocol: "comfyui", baseUrl: ORIGIN, apiKey: "", model: "", images: [], workflow });
   const nodes = jsonOf(pathHits("/prompt")[0]).prompt;
-  check("没有占位符时工作流原样提交", nodes["1"].inputs.seed === 5 && nodes["1"].inputs.text === "固定提示词", JSON.stringify(nodes));
+  check(
+    "没有占位符且提示词输入无法识别时提示词原样保留；种子自动写成请求种子",
+    nodes["1"].inputs.seed === 7 && nodes["1"].inputs.text === "固定提示词",
+    JSON.stringify(nodes)
+  );
 }
 {
   // 提示词里带引号 / 换行也不能破坏 JSON —— 这是「在 JSON 文本上做字符串替换」的经典翻车点。
@@ -459,6 +464,95 @@ section("4) ComfyUI 协议：上传参考图 → 提交工作流 → 轮询 → 
     tested.ok === true && pathHits("/upload/image").length === 1 && nodes["1"].inputs.image === "sub/gmm-uploaded.png" && nodes["2"].inputs.text.includes("绿色背景"),
     JSON.stringify(nodes["1"].inputs.image)
   );
+}
+{
+  // 没写 {{prompt}} 占位符的普通工作流：按图结构自动找到正向提示词节点注入，
+  // 绝不写进负向节点；种子也自动写入，避免固定 seed 命中缓存。
+  received.length = 0;
+  comfyHistoryCalls = 0;
+  const workflow = JSON.stringify({
+    "1": {
+      class_type: "KSampler",
+      inputs: { seed: 5, steps: 20, cfg: 7, sampler_name: "euler", scheduler: "normal", denoise: 1, model: ["4", 0], positive: ["6", 0], negative: ["7", 0], latent_image: ["5", 0] }
+    },
+    "4": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: "model.safetensors" } },
+    "5": { class_type: "EmptyLatentImage", inputs: { width: 512, height: 512, batch_size: 1 } },
+    "6": { class_type: "CLIPTextEncode", inputs: { text: "写死的正面示例提示词", clip: ["4", 1] } },
+    "7": { class_type: "CLIPTextEncode", inputs: { text: "写死的负面提示词", clip: ["4", 1] } }
+  });
+  await generateCustomImage({ ...base, protocol: "comfyui", baseUrl: ORIGIN, apiKey: "", model: "", prompt: "用户的新提示词", images: [], workflow });
+  const nodes = jsonOf(pathHits("/prompt")[0]).prompt;
+  check("没写 {{prompt}} 时自动注入到 positive 连线的 CLIPTextEncode.text", nodes["6"].inputs.text === "用户的新提示词", String(nodes["6"].inputs.text));
+  check("负向提示词节点绝不被任务提示词覆盖", nodes["7"].inputs.text === "写死的负面提示词", String(nodes["7"].inputs.text));
+  check("没写 {{seed}} 时自动把 KSampler.seed 改成请求种子（不再固定 5 命中缓存）", nodes["1"].inputs.seed === 7, String(nodes["1"].inputs.seed));
+  check("自动探测不擅自改 steps / cfg / sampler", nodes["1"].inputs.steps === 20 && nodes["1"].inputs.cfg === 7 && nodes["1"].inputs.sampler_name === "euler", JSON.stringify(nodes["1"].inputs));
+}
+{
+  // 官方 MiniMax-H3-Image 文生图工作流（导出 API 后的形状）：用户提示词在
+  // PrimitiveStringMultiline「Text (user_prompt)」的 value 里，还有 system_prompt /
+  // task_prompt 等同类型节点不能被误写。
+  received.length = 0;
+  comfyHistoryCalls = 0;
+  const workflow = JSON.stringify({
+    "1": { class_type: "KSampler", inputs: { seed: 42, steps: 6, cfg: 1, sampler_name: "euler", scheduler: "simple", denoise: 1, positive: ["5", 0], negative: ["6", 0], latent_image: ["8", 0], model: ["9", 0] } },
+    "5": { class_type: "MiniMaxH3ImageConditioning", inputs: { prompt: ["19", 0] } },
+    "19": { class_type: "StringReplace", inputs: { string: ["20", 0], replace: ["24", 0] } },
+    "17": { class_type: "PrimitiveStringMultiline", _meta: { title: "Text (system_prompt)" }, inputs: { value: "Reason in the thinking section first..." } },
+    "20": { class_type: "PrimitiveStringMultiline", _meta: { title: "Text (task_prompt)" }, inputs: { value: "You are a caption-expansion model..." } },
+    "24": { class_type: "PrimitiveStringMultiline", _meta: { title: "Text (user_prompt)" }, inputs: { value: "官方默认的毛绒狐狸海报提示词：" } }
+  });
+  await generateCustomImage({ ...base, protocol: "comfyui", baseUrl: ORIGIN, apiKey: "", model: "", prompt: "用户写的狐狸提示词", images: [], workflow });
+  const nodes = jsonOf(pathHits("/prompt")[0]).prompt;
+  check("官方 H3 形状：自动写入 Text (user_prompt) 的 PrimitiveStringMultiline.value", nodes["24"].inputs.value === "用户写的狐狸提示词", String(nodes["24"].inputs.value));
+  check("官方 H3 形状：system_prompt / task_prompt 不被误改", nodes["17"].inputs.value === "Reason in the thinking section first..." && nodes["20"].inputs.value === "You are a caption-expansion model...");
+  check("官方 H3 形状：固定 seed 42 被替换成请求种子", nodes["1"].inputs.seed === 7, String(nodes["1"].inputs.seed));
+}
+{
+  // 多个同名文本节点且没有标题可区分：不瞎猜；设置页给出「没找到提示词注入点」的提醒。
+  const { imageComfyWorkflowNotice, validateComfyWorkflowText } = await import("../lib/comfy.js");
+  const ambiguous = JSON.stringify({
+    "1": { class_type: "PrimitiveStringMultiline", inputs: { value: "一段很长很长很长很长的示例文本 A" } },
+    "2": { class_type: "PrimitiveStringMultiline", inputs: { value: "一段很长很长很长很长的示例文本 B" } }
+  });
+  const notice = imageComfyWorkflowNotice(ambiguous);
+  check("多个无法区分的文本节点不瞎猜，设置页提醒用 {{prompt}}", typeof notice === "string" && notice.includes("{{prompt}}") && notice.includes("写死"), String(notice));
+  const checkResult = validateComfyWorkflowText(ambiguous, "image");
+  check("保存校验 notes 也带同样的提醒（不阻止保存）", checkResult.ok === true && checkResult.notes.some((note) => note.includes("没找到提示词注入点")));
+  const normalNotice = imageComfyWorkflowNotice(JSON.stringify({ "1": { class_type: "CLIPTextEncode", inputs: { text: "示例" } } }));
+  check("能自动探测提示词的工作流没有提醒", normalNotice === null, String(normalNotice));
+  const placeholderNotice = imageComfyWorkflowNotice(JSON.stringify({ "1": { class_type: "X", inputs: { text: "{{prompt}}" } } }));
+  check("写了 {{prompt}} 占位符的工作流没有提醒", placeholderNotice === null, String(placeholderNotice));
+}
+{
+  // ComfyUI 新版子图（subgraph）界面格式：解析阶段直接给出准确原因，不再误报成「导出较老」。
+  received.length = 0;
+  let message = "";
+  try {
+    await generateCustomImage({
+      ...base,
+      protocol: "comfyui",
+      baseUrl: ORIGIN,
+      apiKey: "",
+      model: "",
+      images: [],
+      workflow: JSON.stringify({
+        nodes: [
+          {
+            id: 23,
+            type: "b350fbfc-0ff8-4af1-8d09-09f50d84fcaa",
+            mode: 0,
+            inputs: [{ label: "prompt", name: "replace", type: "STRING", widget: { name: "replace" }, link: null }],
+            widgets_values: ["官方默认提示词"]
+          }
+        ],
+        links: [],
+        definitions: { subgraphs: [{ id: "b350fbfc-0ff8-4af1-8d09-09f50d84fcaa", nodes: [] }] }
+      })
+    });
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error);
+  }
+  check("子图界面格式：明确说「子图（subgraph）」并指向「导出（API）」", /子图/.test(message) && /导出（API）/.test(message) && !/导出较老/.test(message) && pathHits("/prompt").length === 0, message.slice(0, 120));
 }
 
 // ══ 5. 错误信息 ═════════════════════════════════════════════════════════

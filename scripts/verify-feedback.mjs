@@ -1730,6 +1730,24 @@ section("功能管理（隐藏模块）");
     // 每敲一个字都不发请求：草稿只在变化后由「保存工作流」提交。
     workflowBox.props.onChange({ target: { value: '{"1":{"a":1}}' } });
     check("改工作流不立刻写配置（大 JSON 每字符一次往返会卡）", saved2.length === 0, JSON.stringify(saved2));
+
+    // 宿主算好的「没找到提示词注入点」提醒要显示在工作流输入框下面。
+    const warnedConfig = {
+      ...comfyConfig,
+      customWorkflowWarning: "没找到提示词注入点：工作流里既没有 {{prompt}} 占位符，也没探测到提示词输入"
+    };
+    HOOK.slots = [0, warnedConfig, "", "", "", null, null, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined, "image"];
+    HOOK.cursor = 0;
+    hookOverflow = false;
+    const warnedSettings = ConfigSection({
+      api: { ...api2, getConfig: () => Promise.resolve(warnedConfig) }
+    });
+    const warningNode = collect(warnedSettings, (node) => node.props?.["data-testid"] === "cfg-custom-workflow-warning")[0];
+    check(
+      "生图工作流缺提示词注入点时设置页显示提醒（含 {{prompt}}）",
+      warningNode !== undefined && textOf(warningNode).includes("{{prompt}}"),
+      String(warningNode === undefined ? "" : textOf(warningNode)).slice(0, 60)
+    );
   }
 
   // 收尾：把共享状态复位，免得影响后续断言。

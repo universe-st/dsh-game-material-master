@@ -39,6 +39,7 @@ import {
   detectComfyBindings,
   fetchComfyObjectInfo,
   formatBinding,
+  imageComfyWorkflowNotice,
   normalizeComfyBaseUrl,
   normalizeComfyCookies,
   parseComfyWorkflow,
@@ -310,6 +311,8 @@ export class GameStudioGateway extends TypertRemoteService {
       videoProviderBlocker: (()=>{try {assertVideoBackendReady(config);return null;}catch(error){return (error as Error).message;}})(),
       imageProviderBlocker: imageProviderBlocker(config) ?? null,
       customImageBlocker: customImageBlocker(config) ?? null,
+      /** 生图 ComfyUI 工作流没有可注入提示词的位置时的提醒（设置页显示，避免用了「默认提示词」还不知道）。 */
+      customWorkflowWarning: imageComfyWorkflowNotice(config.customWorkflow),
       minimaxModels: MINIMAX_MODEL_PRESETS,
       minimaxHosts: MINIMAX_HOST_PRESETS,
       // 「优云智算版 H3」由用户在模型下拉里显式选择，选中后网关地址/路径/档位全部跟着它走。

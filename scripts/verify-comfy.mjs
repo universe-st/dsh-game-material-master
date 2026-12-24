@@ -21,8 +21,10 @@ import {
   comfyViewUrl,
   decodeDataUri,
   detectComfyBindings,
+  detectImageComfyBindings,
   fetchComfyObjectInfo,
   formatBinding,
+  imageComfyWorkflowNotice,
   normalizeComfyBaseUrl,
   normalizeComfyCookies,
   parseBinding,
@@ -271,6 +273,14 @@ const noClass = parseComfyWorkflow(JSON.stringify({ "1": { inputs: { text: "x" }
 check("节点缺 class_type 时报错", noClass.ok === false && noClass.error.includes("class_type"), noClass.ok === false ? noClass.error : "");
 const blankClass = parseComfyWorkflow(JSON.stringify({ "1": { class_type: "  ", inputs: {} } }));
 check("class_type 是空白也算缺少", blankClass.ok === false);
+const subgraphUi = parseComfyWorkflow(
+  JSON.stringify({
+    nodes: [{ id: 23, type: "b350fbfc-0ff8-4af1-8d09-09f50d84fcaa", mode: 0, inputs: [{ name: "replace", type: "STRING", widget: { name: "replace" }, link: null }], widgets_values: ["默认提示词"] }],
+    links: [],
+    definitions: { subgraphs: [{ id: "b350fbfc-0ff8-4af1-8d09-09f50d84fcaa", nodes: [] }] }
+  })
+);
+check("界面格式含 ComfyUI 子图时报错并指明用「导出（API）」", subgraphUi.ok === false && subgraphUi.error.includes("子图") && subgraphUi.error.includes("导出（API）"), subgraphUi.ok === false ? subgraphUi.error : "");
 
 /* ---------------------------------------------------------------- 2b. 占位符与保存校验 */
 
@@ -345,6 +355,39 @@ state.submits.length = 0;
 state.history = {};
 state.running = [];
 state.pending = [];
+
+/* ---------------------------------------------------------------- 2c. 生图工作流自动注入点 */
+
+section("2c. 生图工作流自动探测提示词 / 种子注入点");
+{
+  const standard = {
+    "1": { class_type: "KSampler", inputs: { seed: 5, positive: ["6", 0], negative: ["7", 0], width: 512 } },
+    "6": { class_type: "CLIPTextEncode", inputs: { text: "正面示例提示词" } },
+    "7": { class_type: "CLIPTextEncode", inputs: { text: "负面提示词" } }
+  };
+  const detected = detectImageComfyBindings(standard);
+  check("生图探测：按 positive 连线找到正向 CLIPTextEncode.text", formatBinding(detected.prompt) === "6.text", formatBinding(detected.prompt));
+  check("生图探测：不把 negative 连线的文本当提示词", detected.prompt?.node !== "7");
+  check("生图探测：识别 KSampler.seed", formatBinding(detected.seed) === "1.seed", formatBinding(detected.seed));
+  const h3 = {
+    "1": { class_type: "KSampler", inputs: { seed: 42, positive: ["5", 0], negative: ["6", 0] } },
+    "17": { class_type: "PrimitiveStringMultiline", _meta: { title: "Text (system_prompt)" }, inputs: { value: "Reason in the thinking section first..." } },
+    "20": { class_type: "PrimitiveStringMultiline", _meta: { title: "Text (task_prompt)" }, inputs: { value: "You are a caption-expansion model..." } },
+    "24": { class_type: "PrimitiveStringMultiline", _meta: { title: "Text (user_prompt)" }, inputs: { value: "官方默认狐狸海报提示词" } }
+  };
+  const h3Detected = detectImageComfyBindings(h3);
+  check("生图探测：官方 H3 的 Text (user_prompt) → PrimitiveStringMultiline.value", formatBinding(h3Detected.prompt) === "24.value", formatBinding(h3Detected.prompt));
+  check("生图探测：system_prompt / task_prompt 不被当成提示词", h3Detected.prompt?.node !== "17" && h3Detected.prompt?.node !== "20");
+  const ambiguous = {
+    "1": { class_type: "PrimitiveStringMultiline", inputs: { value: "一段很长很长很长很长的示例文本 A" } },
+    "2": { class_type: "PrimitiveStringMultiline", inputs: { value: "一段很长很长很长很长的示例文本 B" } }
+  };
+  const ambiguousDetected = detectImageComfyBindings(ambiguous);
+  check("生图探测：多个无标题同名文本节点时不瞎猜", ambiguousDetected.prompt === undefined && ambiguousDetected.notes.some((note) => note.includes("多个候选")), JSON.stringify(ambiguousDetected));
+  check("生图设置页提醒：可自动探测时无警告", imageComfyWorkflowNotice(JSON.stringify(standard)) === null);
+  check("生图设置页提醒：无法探测时明确警告会用工作流自带提示词", /没找到提示词注入点/.test(imageComfyWorkflowNotice(JSON.stringify(ambiguous)) ?? "") && /\{\{prompt\}\}/.test(imageComfyWorkflowNotice(JSON.stringify(ambiguous)) ?? ""));
+  check("生图设置页提醒：写了 {{prompt}} 时不警告", imageComfyWorkflowNotice(JSON.stringify({ "1": { class_type: "X", inputs: { text: "{{prompt}}" } } })) === null);
+}
 
 /* ---------------------------------------------------------------- 3. 注入点探测 */
 

@@ -89,6 +89,7 @@ DSH 插件「游戏素材大师」：从一张角色设定图出发批量产出�
 | 视频**按节点上记的 `backend` 分派**（`src/videogen.ts`），两个后端的 taskId 都是字符串 | `comfyVideo` 是全局开关，用户可能中途改设置；按当前配置去查就会拿 MiniMax 的接口查 ComfyUI 的 `prompt_id`（表现：一边报「任务不存在」、另一边永远 pending）。新增视频字段时 `VideoNode` / `TurnVideoNode` 的 `backend?` 要一起写 |
 | ComfyUI 工作流是**用户自己的 JSON**，注入前必须过 `parseComfyWorkflow` + `detectComfyBindings`，不许写死节点 id | 节点 id 与输入名由用户装的自定义节点决定。界面格式（顶层 `nodes` / `links` 数组）也收，由 `parseComfyWorkflow` 先转成 API 格式——但**没连线的 IMAGE 槽不会进转换结果**，首帧注入仍靠探测的第 4 级（`object_info` 声明的 optional IMAGE）。「首帧图」尤其危险：`LoadImage` 只代表一张图，首尾帧各用其一，搞错会**静默**把首帧顶掉（`verify-comfy.mjs` 盯这两条） |
 | 生图与视频的 ComfyUI 工作流**共用** `parseComfyWorkflow` / `collectComfyPlaceholders` / `substituteComfyPlaceholders` / `validateComfyWorkflowText`；保存前校验、占位符未替换不得下发 | 两处入口各写一套解析就会「视频收界面格式、生图只认 API 格式」，用户表现是「对 JSON 格式特别敏感、每次要先格式化」。占位符必须按 JSON 树替换（数字保持数字、提示词引号不破坏 JSON）；没给定值的（如无参考图时的 `{{image}}`、宽度为 0 时的 `{{width}}`）要在提交前报错，不能把字面量发给 ComfyUI。用占位符写入首帧时仍要打开 `first_frame_reference`（`verify-custom-image` / `verify-comfy` 盯着） |
+| 自定义生图 ComfyUI 工作流没写 `{{prompt}}` / `{{seed}}` 时走 `detectImageComfyBindings` 自动探测；子图界面格式直接拒绝并提示导出 API；缺提示词注入点要在设置页提醒 | 官方模板（MiniMax-H3-Image）没有占位符，提示词写死在 `Text (user_prompt)`（`PrimitiveStringMultiline.value`）、固定 seed 42；不自动注入就会用默认提示词出图并命中缓存秒出旧图。标准工作流按 KSampler `positive` / `negative` 连线区分正负向，绝不能写进负向节点；多个无标题同名文本节点不瞎猜。**不要**自动改 steps / cfg / sampler（官方 H3 固定 6 步 / CFG 1）。新版界面格式含 `definitions.subgraphs`（顶层 type 是 UUID），`convertUiWorkflow` 不能展开，需明确让用户在 ComfyUI「导出（API）」；`imageComfyWorkflowNotice` 结果经 `configView.customWorkflowWarning` 显示在设置页（`verify-comfy` 2c / `verify-custom-image` / `verify-host` / `verify-feedback` 盯着） |
 | 改内置默认提示词的句式（`src/directions.ts`）必须**中英同步 + 加老默认值迁移**（`legacyDefaultPrompts` / `migrateLegacyDefaultPrompts`，在 `store.ts normalizeProject` 调用） | 默认提示词在新建项目时整份落进 `project.json`，只改 `DEFAULT_*` 老项目永远不生效；迁移只替换整条仍逐字等于旧默认值的条目（按「中/英 × 纯色/透明」规范化比较），用户手改过的一个字都不能动，且要幂等（`verify-host` 1.5 与 5b 段盯着） |
 | 后台任务表（`pipeline` / `seqgen` / `riggen`）**每次 `apply` 都要复位**（`activatePipeline()` / `activateSequence()` / `activateRig()`） | DSH 重载插件时 `ctx.effect` 的清理会把模块级的 `disposed` 置为 true，而 Node 模块缓存留着**同一个模块对象**——不可逆。症状：**所有生成类调用**都只回一句「任务已在进行中」，按钮点了没反应、项目日志一条不加，而上传源图 / 查状态 / 测试连接全正常。`activate*()` 就是给重载留的复位入口；`kick()` 失败时用 `kickFailure()` 区分「真在跑」与「实例已废」 |
 | 内置默认提示词（`src/directions.ts`）中英各一份，改一份必须改另一份 | 它会真的发给生图 / 视频模型，不是界面装饰。`verify-host.mjs` 的 5b 段按语言逐条比对两侧 |
@@ -109,14 +110,14 @@ npm run typecheck    # 只做类型检查
 纯本地自检（不联网、不花钱），改完代码**至少跑这几个**：
 
 ```bash
-node scripts/verify-host.mjs       # 宿主全链路（435 项）
+node scripts/verify-host.mjs       # 宿主全链路（438 项）
 node scripts/verify-client.mjs     # 浏览器半区契约（362 项）
 node scripts/verify-tools.mjs      # 对话调用面（196 项，含常驻工具面 ≤6,000 B 预算）
 node scripts/verify-pipeline.mjs   # 抽帧 / 抠像 / 合成（47 项）
-node scripts/verify-feedback.mjs   # 浏览器半区真渲染（239 项，含功能管理、侧栏菜单、生图后端设置页、语义保存错误与草稿合并）
+node scripts/verify-feedback.mjs   # 浏览器半区真渲染（354 项，含功能管理、侧栏菜单、生图后端设置页、语义保存错误与草稿合并）
 node scripts/verify-i18n.mjs       # 中英词条表契约（9 项）
-node scripts/verify-comfy.mjs      # 本地 ComfyUI 后端（143 项，自起 mock ComfyUI，纯本地、不用装 ComfyUI）
-node scripts/verify-custom-image.mjs  # 自定义生图后端三协议（74 项：起本地假服务端，离线、零计费）
+node scripts/verify-comfy.mjs      # 本地 ComfyUI 后端（153 项，自起 mock ComfyUI，纯本地、不用装 ComfyUI）
+node scripts/verify-custom-image.mjs  # 自定义生图后端三协议（86 项：起本地假服务端，离线、零计费）
 node scripts/verify-toapis.mjs       # ToAPIs 可选异步图片 / 视频后端（43 项，mock HTTP、零付费调用）
 node scripts/verify-music.mjs      # 音乐生成编辑：mock 谱乐 AI 的生成/轮询/下载/编辑/导出/工具/路由（86 项）
 node scripts/verify-music-score.mjs   # 谱曲模式：方案 / 假 Python / 内置试听 / 乐谱包 / Suno 上传+cover mock（46 项，纯本地）

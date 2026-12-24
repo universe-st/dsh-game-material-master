@@ -230,6 +230,21 @@ export function parseComfyWorkflow(text: string): ComfyParseResult {
   }
   const record = parsed as Record<string, unknown>;
   if (Array.isArray(record.nodes)) {
+    // 新版 ComfyUI 模板（例如 MiniMax-H3-Image）使用子图（subgraph）：顶层 nodes 里是一个
+    // type 为 UUID 的子图实例，真正的节点藏在 definitions.subgraphs 里。当前转换器只认
+    // 平铺的顶层节点，不能把子图展开；与其把控件值丢光 / 生成 UUID 节点让 ComfyUI 400，
+    // 不如直接告诉用户在 ComfyUI 里用「导出（API）」拿展开后的版本。
+    const definitions = record.definitions;
+    const subgraphs =
+      definitions !== null && typeof definitions === "object" && !Array.isArray(definitions)
+        ? (definitions as Record<string, unknown>).subgraphs
+        : undefined;
+    if (Array.isArray(subgraphs) && subgraphs.length > 0) {
+      return {
+        ok: false,
+        error: "这份工作流使用了 ComfyUI 子图（subgraph），插件不能直接转换子图界面格式；请在 ComfyUI 里用「导出（API）」导出展开后的 API 格式再粘贴。"
+      };
+    }
     // 界面格式（nodes + links）。官方示例工作流就是这个格式，直接转一遍比让用户去找
     // 藏得很深的「Save (API Format)」友好得多。
     const converted = convertUiWorkflow(record);
@@ -334,6 +349,141 @@ export type ComfyWorkflowValidationResult =
   | { ok: true; nodes: number; converted: boolean; droppedWidgets: number; placeholders: string[]; notes: string[] }
   | { ok: false; error: string };
 
+export interface ComfyImageBindings {
+  /** 自动探测到的提示词注入点（仅在没写 {{prompt}} 占位符时使用）。 */
+  prompt?: ComfyBinding;
+  /** 自动探测到的种子注入点（仅在没写 {{seed}} 占位符时使用，避免固定 seed 命中缓存）。 */
+  seed?: ComfyBinding;
+  notes: string[];
+}
+
+const IMAGE_PROMPT_BAD_TITLE = /(negative|system[ _-]?prompt|task[ _-]?prompt|instruction|prompt[ _-]?expander)/i;
+const IMAGE_PROMPT_GOOD_TITLE = /(user[ _-]?prompt|positive)/i;
+const IMAGE_PROMPT_INPUT_KEYS = ["prompt", "positive", "positive_prompt", "text", "caption", "value"];
+const IMAGE_SEED_KEYS = ["seed", "noise_seed", "rand_seed"];
+
+/**
+ * 自定义生图 ComfyUI 工作流的自动注入点探测（不写 `{{prompt}}` / `{{seed}}` 占位符时用）。
+ *
+ * 为什么需要：官方模板（如 MiniMax-H3-Image 文生图）里提示词是写死在节点里的示例文本，
+ * 用户导入原始工作流后，任务提示词根本没地方写进去——结果生成的是「默认提示词」的图，
+ * 固定 seed 还会命中 ComfyUI 缓存秒出旧图。
+ *
+ * 判定优先级：
+ *   1. 节点是某个 `positive` 输入的连线来源（标准 KSampler -> CLIPTextEncode 结构）加分；
+ *      是 `negative` 输入的来源直接重罚，绝不把任务提示词写进负向提示词；
+ *   2. 标题带 `user_prompt` / `positive`（官方 H3 的 `Text (user_prompt)`）强加分；
+ *      `system_prompt` / `task_prompt` / `negative` 直接排除；
+ *   3. 常见 `CLIPTextEncode.text` / `PrimitiveStringMultiline.value` 等按类名与输入名加分；
+ *   4. 多个同等分候选（例如三个同名 PrimitiveStringMultiline 且都没标题）时不瞎猜，
+ *      返回 undefined 让用户写 `{{prompt}}` 占位符。
+ */
+export function detectImageComfyBindings(workflow: ComfyWorkflow): ComfyImageBindings {
+  const notes: string[] = [];
+  const positiveSources = new Set<string>();
+  const negativeSources = new Set<string>();
+  for (const id of Object.keys(workflow)) {
+    const inputs = workflow[id]?.inputs;
+    if (inputs === undefined) continue;
+    for (const [key, value] of Object.entries(inputs)) {
+      if (!Array.isArray(value) || typeof value[0] !== "string") continue;
+      const lower = key.toLowerCase();
+      if (lower === "positive" || lower === "positive_prompt") positiveSources.add(value[0]);
+      else if (lower === "negative" || lower === "negative_prompt") negativeSources.add(value[0]);
+    }
+  }
+  const scored: Array<{ binding: ComfyBinding; score: number; title: string; order: number }> = [];
+  nodeOrder(workflow).forEach((id, order) => {
+    const node = workflow[id];
+    const inputs = node?.inputs;
+    if (node === undefined || inputs === undefined) return;
+    const classType = node.class_type ?? "";
+    const title = node._meta !== undefined && typeof node._meta.title === "string" ? node._meta.title : "";
+    const haystack = `${classType} ${title}`.toLowerCase();
+    if (IMAGE_PROMPT_BAD_TITLE.test(haystack)) return;
+    for (const key of IMAGE_PROMPT_INPUT_KEYS) {
+      const value = inputs[key];
+      if (typeof value !== "string") continue; // 连线（数组）不是字面量提示词
+      if (key === "value" && !/(primitive|string|text|constant)/i.test(classType)) continue;
+      let score = 0;
+      if (positiveSources.has(id)) score += 120;
+      if (negativeSources.has(id)) score -= 200;
+      if (IMAGE_PROMPT_GOOD_TITLE.test(title)) score += 100;
+      else if (/prompt|positive/i.test(title)) score += 30;
+      if (/clip.?text.?encode|textencode/i.test(classType)) score += 30;
+      if (/(primitive|string|text|constant)/i.test(classType)) score += 20;
+      if (key === "prompt" || key === "positive" || key === "positive_prompt") score += 25;
+      else if (key === "text" || key === "caption") score += 15;
+      else if (key === "value") score += 10;
+      if (value.trim().length >= 20) score += 5;
+      if (score > -200) scored.push({ binding: { node: id, input: key }, score, title: title || classType, order });
+      break;
+    }
+  });
+  let prompt: ComfyBinding | undefined;
+  if (scored.length > 0) {
+    scored.sort((a, b) => b.score - a.score || a.order - b.order);
+    const best = scored[0];
+    const second = scored[1];
+    const clearlyBest = second === undefined || best.score >= second.score + 20;
+    const hasSignal =
+      positiveSources.has(best.binding.node) ||
+      IMAGE_PROMPT_GOOD_TITLE.test(best.title) ||
+      /clip.?text.?encode|textencode/i.test(best.title);
+    if (best.score >= 30 && clearlyBest && (hasSignal || scored.length === 1)) {
+      prompt = best.binding;
+      if (scored.length > 1) {
+        notes.push(
+          `提示词有多个候选（${scored
+            .map((item) => `${item.binding.node}.${item.binding.input}${item.title === "" ? "" : " " + item.title}`)
+            .join("、")}），当前用 ${formatBinding(prompt)}。`
+        );
+      }
+    } else if (scored.length > 1) {
+      notes.push(
+        `提示词有多个候选且无法确定该写哪一个（${scored
+          .map((item) => `${item.binding.node}.${item.binding.input}${item.title === "" ? "" : " " + item.title}`)
+          .join("、")}）；请在提示词节点写 {{prompt}} 占位符。`
+      );
+    }
+  }
+  const seedCandidates: Array<{ binding: ComfyBinding; score: number; order: number }> = [];
+  nodeOrder(workflow).forEach((id, order) => {
+    const node = workflow[id];
+    const inputs = node?.inputs;
+    if (inputs === undefined) return;
+    for (const key of IMAGE_SEED_KEYS) {
+      const value = inputs[key];
+      if (typeof value !== "number") continue;
+      let score = 0;
+      if (/ksampler|sampler|randomnoise/i.test(node?.class_type ?? "")) score += 20;
+      if (key === "seed") score += 5;
+      seedCandidates.push({ binding: { node: id, input: key }, score, order });
+      break;
+    }
+  });
+  let seed: ComfyBinding | undefined;
+  if (seedCandidates.length > 0) {
+    seedCandidates.sort((a, b) => b.score - a.score || a.order - b.order);
+    seed = seedCandidates[0].binding;
+  }
+  return { prompt, seed, notes };
+}
+
+/**
+ * 设置页用的生图工作流提醒：工作流里既没有 `{{prompt}}` 占位符、也没探测到提示词输入时，
+ * 返回一句警告（否则生成会原样用工作流自带的提示词）。正常或无法解析（另有报错）返回 null。
+ */
+export function imageComfyWorkflowNotice(text: string): string | null {
+  if ((text ?? "").trim() === "") return null;
+  const parsed = parseComfyWorkflow(text);
+  if (parsed.ok === false) return null;
+  if (parsed.converted === true && (parsed.droppedWidgets ?? 0) > 0) return null;
+  if (collectComfyPlaceholders(parsed.workflow).includes("prompt")) return null;
+  if (detectImageComfyBindings(parsed.workflow).prompt !== undefined) return null;
+  return "没找到提示词注入点：工作流里既没有 {{prompt}} 占位符，也没探测到提示词输入（如 CLIPTextEncode.text 或标题为 Text (user_prompt) 的节点）。生成时会原样使用工作流里写死的提示词，不会用你在「图片生成」里填的提示词；请把提示词节点的内容改成 {{prompt}}。";
+}
+
 /**
  * 保存工作流时（以及校验 / 测试连接前）的纯本地校验：不联网、不花钱。
  *
@@ -367,6 +517,11 @@ export function validateComfyWorkflowText(text: string, mode: "image" | "video")
   }
   const notes: string[] = [];
   if (parsed.converted === true) notes.push(`检测到 ComfyUI 界面格式的工作流，已自动转成 API 格式（${parsed.nodes} 个节点）。`);
+  if (mode === "image" && !placeholders.includes("prompt") && detectImageComfyBindings(parsed.workflow).prompt === undefined) {
+    notes.push(
+      "没找到提示词注入点：工作流里既没有 {{prompt}} 占位符，也没探测到提示词输入（如 CLIPTextEncode.text 或标题为 Text (user_prompt) 的节点）；生成时会原样使用工作流里写死的提示词。"
+    );
+  }
   return { ok: true, nodes: parsed.nodes, converted: parsed.converted === true, droppedWidgets, placeholders, notes };
 }
 

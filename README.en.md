@@ -12,6 +12,13 @@ third-party service.
 [![npm](https://img.shields.io/npm/v/dsh-game-material-master?color=blue)](https://www.npmjs.com/package/dsh-game-material-master)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+> **🆕 0.14.0 update · Official ComfyUI workflows work as imported**
+>
+> - ComfyUI workflows for custom image generation now **auto-detect the prompt injection point** when no `{{prompt}}` placeholder is present: common `CLIPTextEncode.text` nodes are chosen by following the KSampler positive / negative links, and the official MiniMax-H3-Image text-to-image template's `Text (user_prompt)` (`PrimitiveStringMultiline.value`) is recognised too. An explicit `{{prompt}}` placeholder still takes precedence.
+> - When `{{seed}}` is absent, the seed is injected automatically, so a fixed seed no longer hits the ComfyUI cache and returns the same old image instantly. Steps / cfg / sampler and other fixed settings of official templates are left untouched.
+> - ComfyUI's new **subgraph** UI format is detected: saving it now says plainly that it contains subgraphs and to re-export with "Export (API)" in ComfyUI, instead of misreporting an old export.
+> - If an official workflow still has no detectable prompt injection point, the settings page shows a clear warning (otherwise the workflow's own baked prompt would be used). **Restart DSH after upgrading**.
+
 > **🆕 0.13.1 update · Gaze prompts + paste either ComfyUI workflow format**
 >
 > - The default turn / walk / eight-direction prompts now include an explicit **gaze and eye-direction constraint** in both Chinese and English (eyes always look straight ahead in the direction the character faces, no side-glancing or darting eyes, no looking at the camera except in the front view; southwest / southeast also say the gaze points to the lower-left / lower-right). Older projects whose prompts are still the old defaults are upgraded on read; user-edited prompts are left untouched.
@@ -455,7 +462,7 @@ dsh plugin --profile web add /path/to/dsh-game-material-master
 ```
 
 The package is published to npm: [dsh-game-material-master](https://www.npmjs.com/package/dsh-game-material-master)
-(currently `0.13.1`, `latest`). It has no runtime dependencies, so `dsh plugin add` is all you need.
+(currently `0.14.0`, `latest`). It has no runtime dependencies, so `dsh plugin add` is all you need.
 
 **DSH version**: `>=0.2.0-rc.2` (lower bound only, no upper bound) (the `engines.dsh` field; since DSH 0.2.1 the plugin manager checks it first).
 When a Web deployment uses `--public-url https://host/prefix/`, deep links and asset URLs include that path prefix.
@@ -489,7 +496,7 @@ installation tree.
 | Backdrop | `Solid color` (default, keyed locally) or `Transparent` (Seedream 5.5 returns a real RGBA PNG, no keying; videos still use a solid-color backdrop) |
 | Custom protocol | One of `OpenAI API` / `ComfyUI API` / `Stable Diffusion WebUI API`; just give the host root URL |
 | Custom parameters | Model name, output size (width x height), negative prompt, steps / CFG / sampler, img2img denoising, seed, timeout |
-| ComfyUI workflow | Paste the whole JSON exported by ComfyUI — either the **UI format** or the **API format** from "Export (API)" (validated locally before saving); placeholders `{{prompt}}` `{{width}}` `{{seed}}` `{{image}}` and friends are supported, and a workflow with none runs as-is |
+| ComfyUI workflow | Paste the whole JSON exported by ComfyUI — either the **UI format** or the **API format** from "Export (API)" (validated locally before saving); placeholders `{{prompt}}` `{{width}}` `{{seed}}` `{{image}}` and friends are supported; without placeholders the prompt (including the official H3 template's `Text (user_prompt)`) and seed are auto-detected; UI-format workflows that use subgraphs must be exported as API format first |
 | MiniMax API Key | "Test connection" is free and can tell an invalid key apart from other errors |
 | Video model | Defaults to `MiniMax-H3` (v2 protocol); Hailuo / I2V use v1; the UCloud version of H3 is selected explicitly |
 | Base URL | Host root, without `/v1` or `/v2`. `api.minimax.cn` in mainland China, `api.minimaxi.com` internationally |
@@ -513,12 +520,22 @@ Besides Volcengine Ark you can plug in **your own image service** (Settings → 
 | Protocol | Text-to-image | With reference images | Notes |
 |---|---|---|---|
 | OpenAI API | `POST {base}/images/generations` | `POST {base}/images/edits` (falls back to the `image` field of generations when the endpoint does not exist) | Works with OpenAI itself and compatible gateways; both `b64_json` and `url` responses are accepted |
-| ComfyUI API | `POST {base}/prompt` → poll `/history` → `GET /view` | `POST {base}/upload/image` first, then the file name goes into the workflow | UI format (`nodes` / `links`) is converted to API format automatically; API format is accepted directly; when `{{image}}` is absent the `LoadImage` node is patched automatically; JSON and placeholders are validated locally before saving, and "Test connection" supplies a test reference image for `{{image}}` |
+| ComfyUI API | `POST {base}/prompt` → poll `/history` → `GET /view` | `POST {base}/upload/image` first, then the file name goes into the workflow | UI format (`nodes` / `links`) is converted to API format automatically (subgraph UI workflows must be exported from ComfyUI as API format first), and API format is accepted directly; when `{{prompt}}` is absent the prompt input is auto-detected (`CLIPTextEncode.text` via the positive / negative links; the official MiniMax-H3-Image `Text (user_prompt)` too), and the seed is written automatically when `{{seed}}` is absent; when `{{image}}` is absent the `LoadImage` node is patched automatically; JSON and placeholders are validated locally before saving, a missing prompt injection point shows a clear warning, and "Test connection" supplies a test reference image for `{{image}}` |
 | Stable Diffusion WebUI API | `POST {base}/sdapi/v1/txt2img` | `POST {base}/sdapi/v1/img2img` (`init_images` + denoising strength) | WebUI must be started with `--api`; an API key of `user:pass` uses HTTP Basic |
 
 Local servers usually need no API key; enter the **host root** (for example `http://127.0.0.1:8188`) and the
 plugin appends the protocol-specific endpoint. Hit "Test connection" to really generate one test image and
 prove the whole path works.
+
+**Official ComfyUI templates (such as MiniMax-H3-Image text-to-image) work as imported**: when a workflow has
+no `{{prompt}}` placeholder, the plugin auto-detects the prompt input — standard `CLIPTextEncode.text` nodes are
+chosen by following the KSampler `positive` / `negative` links, and the official H3 template's
+`Text (user_prompt)` (`PrimitiveStringMultiline.value`) is recognised too. When `{{seed}}` is absent, the seed
+is written automatically so a fixed seed no longer keeps hitting the ComfyUI cache and returning the same old
+image instantly (`steps` / `cfg` / `sampler` and other fixed settings of official templates are left alone).
+If an official template's **UI format** contains subgraphs (`definitions.subgraphs`), the plugin cannot expand
+them: export the flattened version with "Export (API)" in ComfyUI first. If no prompt injection point can be
+found, the settings page shows a clear warning.
 
 ### Local ComfyUI (image-to-video)
 

@@ -10,6 +10,13 @@
 [![npm](https://img.shields.io/npm/v/dsh-game-material-master?color=blue)](https://www.npmjs.com/package/dsh-game-material-master)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+> **🆕 0.14.0 更新 · 官方 ComfyUI 工作流导入即可用**
+>
+> - 自定义生图的 ComfyUI 工作流没写 `{{prompt}}` 占位符时，现在会**自动探测提示词注入点**：常见 `CLIPTextEncode.text` 按 KSampler 的 positive / negative 连线区分正负向；官方 MiniMax-H3-Image 文生图模板的 `Text (user_prompt)`（`PrimitiveStringMultiline.value`）也能认出来。写了 `{{prompt}}` 仍以占位符为准。
+> - 没写 `{{seed}}` 时也会自动写入种子，避免固定种子命中 ComfyUI 缓存、秒出同一张旧图；不会擅自改 steps / cfg / sampler 等官方模板固定参数。
+> - 识别 ComfyUI 新版**子图（subgraph）**界面格式：直接保存会明确提示「含子图，请在 ComfyUI 里用『导出（API）』导出展开后的版本」，不再误报成「导出较老」。
+> - 用官方原始工作流却仍找不到提示词注入点时，设置页会显示醒目提醒（否则会原样使用工作流自带提示词）。**升级后重启 DSH**。
+
 > **🆕 0.13.1 更新 · 眼神提示词 + ComfyUI 工作流直接收**
 >
 > - 转圈 / 行走 / 八方向默认提示词中英同步补上**眼神与视线约束**（眼睛始终朝向角色自身正前方、不斜视不乱瞄，除正面外不看镜头；西南 / 东南另写明沿行进方向看画面左下 / 右下）。老项目仍是旧默认值的提示词读取时自动升级，手改过的保留。
@@ -379,7 +386,7 @@ dsh plugin --profile web add /path/to/dsh-game-material-master
 ```
 
 包已发布到 npm：[dsh-game-material-master](https://www.npmjs.com/package/dsh-game-material-master)
-（当前 `0.13.1`，`latest`）。本包没有运行时依赖，`dsh plugin add` 拉下来即可用。
+（当前 `0.14.0`，`latest`）。本包没有运行时依赖，`dsh plugin add` 拉下来即可用。
 
 **DSH 版本**：`>=0.2.0-rc.2`（只限下限，不设上界）（`package.json` 的 `engines.dsh`；DSH 0.2.1 起插件管理器优先按它判断兼容性）。
 Web 部署用 `--public-url https://host/prefix/` 时，深链接与产物地址会跟着补路径前缀。
@@ -409,7 +416,7 @@ Windows 注册表里的同名变量 → WinGet / Scoop / Chocolatey 与 `C:\ffmp
 | 幕布 | `纯色幕布`（默认，本机抠像）或 `透明背景`（Seedream 5.5 直接出 RGBA PNG，不需要抠像；视频仍按纯色幕布） |
 | 自定义生图协议 | `OpenAI API` / `ComfyUI API` / `Stable Diffusion WebUI API` 三选一，填主机根地址即可 |
 | 自定义生图参数 | 模型名、输出尺寸（宽x高）、负面提示词、采样步数 / CFG / 采样器、图生图重绘强度、种子、超时 |
-| ComfyUI 工作流 | 整段粘贴 ComfyUI 导出的**界面格式**或「导出（API）」的 **API 格式**（保存前本地校验）；支持 `{{prompt}}` `{{width}}` `{{seed}}` `{{image}}` 等占位符，不写占位符就原样跑 |
+| ComfyUI 工作流 | 整段粘贴 ComfyUI 导出的**界面格式**或「导出（API）」的 **API 格式**（保存前本地校验）；支持 `{{prompt}}` `{{width}}` `{{seed}}` `{{image}}` 等占位符，不写占位符时自动探测提示词（含官方 H3 模板的 `Text (user_prompt)`）与种子；含子图的界面格式请先在 ComfyUI 里用「导出（API）」 |
 | MiniMax API Key | 「测试连接」免费，能区分 Key 无效与其它错误 |
 | 视频模型 | 默认 `MiniMax-H3`（v2 协议）；Hailuo / I2V 走 v1；优云智算版 H3 显式选择 |
 | Base URL | 主机根，不含 `/v1` `/v2`。国内 `api.minimax.cn`，国际 `api.minimaxi.com` |
@@ -432,11 +439,18 @@ Key 只写入本机 `<DSH_HOME>/game-material-master/config.json`，界面回显
 | 协议 | 生图 | 带参考图 | 说明 |
 |---|---|---|---|
 | OpenAI API | `POST {base}/images/generations` | `POST {base}/images/edits`（端点不存在时退回 generations 的 `image` 字段） | 兼容 OpenAI 官方与各家兼容网关；`b64_json` / `url` 两种返回都认 |
-| ComfyUI API | `POST {base}/prompt` → 轮询 `/history` → `GET /view` | 先 `POST {base}/upload/image`，把文件名写进工作流 | 界面格式（`nodes` / `links`）会自动转成 API 格式，也支持直接贴 API 格式；`{{image}}` 占位符没写时自动改 `LoadImage` 节点；保存前本地校验 JSON 与占位符，测试连接遇到 `{{image}}` 会自带测试参考图 |
+| ComfyUI API | `POST {base}/prompt` → 轮询 `/history` → `GET /view` | 先 `POST {base}/upload/image`，把文件名写进工作流 | 界面格式（`nodes` / `links`）自动转 API 格式（含子图的界面格式需先在 ComfyUI「导出（API）」），也支持直接贴 API 格式；没写 `{{prompt}}` 时自动探测提示词注入点（`CLIPTextEncode.text` 按 positive / negative 连线区分；官方 MiniMax-H3-Image 的 `Text (user_prompt)` 也能认），没写 `{{seed}}` 时自动写种子；`{{image}}` 占位符没写时自动改 `LoadImage` 节点；保存前本地校验 JSON 与占位符，缺提示词注入点会给出醒目提醒，测试连接遇到 `{{image}}` 会自带测试参考图 |
 | Stable Diffusion WebUI API | `POST {base}/sdapi/v1/txt2img` | `POST {base}/sdapi/v1/img2img`（`init_images` + 重绘强度） | 需要 WebUI 以 `--api` 启动；API Key 填 `user:pass` 走 HTTP Basic |
 
 本地服务通常不需要 API Key；地址填**主机根**（例如 `http://127.0.0.1:8188`），具体端点由插件按协议拼。
 配好点「测试连接」即可真跑一张测试图确认链路通。
+
+**官方 ComfyUI 模板（如 MiniMax-H3-Image 文生图）直接可用**：工作流里没有 `{{prompt}}` 占位符时，
+插件会自动探测提示词输入——标准 `CLIPTextEncode.text` 按 KSampler 的 `positive` / `negative` 连线区分正负向，
+官方 H3 模板子图里的 `Text (user_prompt)`（`PrimitiveStringMultiline.value`）也能认出来；
+没写 `{{seed}}` 时还会自动写入种子，避免固定种子一直命中 ComfyUI 缓存秒出旧图（`steps` / `cfg` / `sampler`
+等官方固定参数不会被乱改）。如果官方模板的**界面格式**里带子图（`definitions.subgraphs`），插件不能直接展开，
+请先在 ComfyUI 里用「导出（API）」导出展开后的版本再粘贴；若仍找不到提示词注入点，设置页会显示提醒。
 
 ### 本地 ComfyUI（图生视频）
 

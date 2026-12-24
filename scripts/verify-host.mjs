@@ -574,6 +574,36 @@ async function main() {
       droppedWidgetError = String(error?.message ?? error);
     }
     check("老版界面格式丢控件值时保存被拒绝并指向「导出（API）」", /控件值/.test(droppedWidgetError) && /导出（API）/.test(droppedWidgetError), droppedWidgetError.slice(0, 90));
+    let subgraphError = "";
+    try {
+      await studio.saveConfig({
+        customWorkflow: JSON.stringify({
+          nodes: [{ id: 23, type: "b350fbfc-0ff8-4af1-8d09-09f50d84fcaa", mode: 0, inputs: [{ name: "replace", type: "STRING", widget: { name: "replace" }, link: null }], widgets_values: ["默认提示词"] }],
+          links: [],
+          definitions: { subgraphs: [{ id: "b350fbfc-0ff8-4af1-8d09-09f50d84fcaa", nodes: [] }] }
+        })
+      });
+    } catch (error) {
+      subgraphError = String(error?.message ?? error);
+    }
+    check("含 ComfyUI 子图的界面格式被拒绝并准确提示「子图 / 导出（API）」", /子图/.test(subgraphError) && /导出（API）/.test(subgraphError) && !/导出较老/.test(subgraphError), subgraphError.slice(0, 110));
+    const ambiguousSaved = await studio.saveConfig({
+      customWorkflow: JSON.stringify({
+        "1": { class_type: "PrimitiveStringMultiline", inputs: { value: "一段很长很长很长很长的示例文本 A" } },
+        "2": { class_type: "PrimitiveStringMultiline", inputs: { value: "一段很长很长很长很长的示例文本 B" } }
+      })
+    });
+    check(
+      "没有提示词注入点的工作流保存时给出明确提醒（不会用任务提示词）",
+      typeof ambiguousSaved.customWorkflowWarning === "string" &&
+        ambiguousSaved.customWorkflowWarning.includes("没找到提示词注入点") &&
+        ambiguousSaved.customWorkflowWarning.includes("{{prompt}}"),
+      String(ambiguousSaved.customWorkflowWarning).slice(0, 80)
+    );
+    const detectedSaved = await studio.saveConfig({
+      customWorkflow: JSON.stringify({ "1": { class_type: "CLIPTextEncode", inputs: { text: "示例提示词" } } })
+    });
+    check("能自动探测提示词注入点的工作流保存后没有提醒", detectedSaved.customWorkflowWarning === null, String(detectedSaved.customWorkflowWarning));
     const videoGoodWorkflow = JSON.stringify({
       "1": { class_type: "FreeVideoGenerate", inputs: { text: "{{prompt}}", width: "{{width}}", height: "{{height}}", seconds: "{{seconds}}", seed: "{{seed}}" } },
       "2": { class_type: "LoadImage", inputs: { image: "{{image}}" } }
